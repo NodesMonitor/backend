@@ -6,8 +6,10 @@ from fastapi.testclient import TestClient
 import pytest
 
 from api import app
-from access import redeem
-from store import connect, digest, hasher, migrate
+from access import Access, redeem
+from backend.v1.access_pb2 import UserRequest
+from common.v1.identity_pb2 import Credential, Enrollment
+from store import connect, hasher, migrate
 
 
 @pytest.fixture
@@ -66,3 +68,27 @@ def test_expiry_and_revocation(accounts):
     assert a.post(f"/api/nodes/{node}/revoke").is_success
     with connect() as db:
         assert not redeem(db, node, new)
+
+
+def test_internal_authorization(accounts):
+    class Context:
+        def abort(self, code, message):
+            raise PermissionError(message)
+
+    a, b = accounts
+    rpc, context = Access(), Context()
+    node, token = a.post("/api/nodes", json={"name": "Node"}).json()["token"].split(".")
+    credential = rpc.Register(Enrollment(node_id=node, token=token), context)
+    rpc.CheckAgent(credential, context)
+    with pytest.raises(PermissionError):
+        rpc.CheckAgent(Credential(node_id=str(uuid4()), key=credential.key), context)
+    request = UserRequest(node_id=node, session=a.cookies["__Host-nm"])
+    rpc.CheckUser(request, context)
+    with pytest.raises(PermissionError):
+        rpc.CheckUser(UserRequest(node_id=node, session=b.cookies["__Host-nm"]), context)
+    assert a.post(f"/api/nodes/{node}/revoke").is_success
+    with pytest.raises(PermissionError):
+        rpc.CheckAgent(credential, context)
+    assert a.post("/api/logout").is_success
+    with pytest.raises(PermissionError):
+        rpc.CheckUser(request, context)
