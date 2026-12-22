@@ -7,7 +7,7 @@ import pytest
 
 from api import app
 from access import Access, redeem
-from backend.v1.access_pb2 import UserRequest
+from backend.v1.access_pb2 import FleetRequest, UserRequest
 from common.v1.identity_pb2 import Credential, Enrollment
 from store import connect, hasher, migrate
 
@@ -83,6 +83,9 @@ def test_internal_authorization(accounts):
     with pytest.raises(PermissionError):
         rpc.CheckAgent(Credential(node_id=str(uuid4()), key=credential.key), context)
     request = UserRequest(node_id=node, session=a.cookies["__Host-nm"])
+    fleet = FleetRequest(session=request.session)
+    assert list(rpc.ListNodes(fleet, context).node_ids) == [node]
+    assert not rpc.ListNodes(FleetRequest(session=b.cookies["__Host-nm"]), context).node_ids
     rpc.CheckUser(request, context)
     with pytest.raises(PermissionError):
         rpc.CheckUser(UserRequest(node_id=node, session=b.cookies["__Host-nm"]), context)
@@ -90,5 +93,7 @@ def test_internal_authorization(accounts):
     with pytest.raises(PermissionError):
         rpc.CheckAgent(credential, context)
     assert a.post("/api/logout").is_success
+    with pytest.raises(PermissionError):
+        rpc.ListNodes(fleet, context)
     with pytest.raises(PermissionError):
         rpc.CheckUser(request, context)

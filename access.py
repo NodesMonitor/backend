@@ -6,6 +6,7 @@ import grpc
 from google.protobuf.empty_pb2 import Empty
 
 from backend.v1 import access_pb2_grpc
+from backend.v1.access_pb2 import Fleet
 from common.v1.identity_pb2 import Credential
 from store import connect, current_user, digest
 
@@ -31,6 +32,15 @@ def node_id(request, context):
 
 
 class Access(access_pb2_grpc.AccessServicer):
+    def ListNodes(self, request, context):
+        with connect() as db:
+            account = current_user(db, request.session)
+            if not account:
+                context.abort(grpc.StatusCode.UNAUTHENTICATED, "invalid session")
+            rows = db.execute("SELECT id FROM nodes WHERE project_id=%s",
+                              (account["project_id"],))
+            return Fleet(node_ids=[str(row["id"]) for row in rows])
+
     def Register(self, request, context):
         node = node_id(request, context)
         with connect() as db:

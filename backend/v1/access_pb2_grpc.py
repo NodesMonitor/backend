@@ -51,6 +51,11 @@ class AccessStub:
                 request_serializer=backend_dot_v1_dot_access__pb2.UserRequest.SerializeToString,
                 response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
                 _registered_method=True)
+        self.ListNodes = channel.unary_unary(
+                '/backend.v1.Access/ListNodes',
+                request_serializer=backend_dot_v1_dot_access__pb2.FleetRequest.SerializeToString,
+                response_deserializer=backend_dot_v1_dot_access__pb2.Fleet.FromString,
+                _registered_method=True)
 
 
 class AccessServicer:
@@ -74,6 +79,12 @@ class AccessServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListNodes(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_AccessServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -91,6 +102,11 @@ def add_AccessServicer_to_server(servicer, server):
                     servicer.CheckUser,
                     request_deserializer=backend_dot_v1_dot_access__pb2.UserRequest.FromString,
                     response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
+            ),
+            'ListNodes': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListNodes,
+                    request_deserializer=backend_dot_v1_dot_access__pb2.FleetRequest.FromString,
+                    response_serializer=backend_dot_v1_dot_access__pb2.Fleet.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -174,6 +190,33 @@ class Access:
             '/backend.v1.Access/CheckUser',
             backend_dot_v1_dot_access__pb2.UserRequest.SerializeToString,
             google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListNodes(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/backend.v1.Access/ListNodes',
+            backend_dot_v1_dot_access__pb2.FleetRequest.SerializeToString,
+            backend_dot_v1_dot_access__pb2.Fleet.FromString,
             options,
             channel_credentials,
             insecure,

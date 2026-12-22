@@ -26,7 +26,7 @@ from common.v1 import identity_pb2 as common_dot_v1_dot_identity__pb2
 from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17\x62\x61\x63kend/v1/access.proto\x12\nbackend.v1\x1a\x18\x63ommon/v1/identity.proto\x1a\x1bgoogle/protobuf/empty.proto\"/\n\x0bUserRequest\x12\x0f\n\x07session\x18\x01 \x01(\t\x12\x0f\n\x07node_id\x18\x02 \x01(\t2\xbd\x01\n\x06\x41\x63\x63\x65ss\x12\x38\n\x08Register\x12\x15.common.v1.Enrollment\x1a\x15.common.v1.Credential\x12;\n\nCheckAgent\x12\x15.common.v1.Credential\x1a\x16.google.protobuf.Empty\x12<\n\tCheckUser\x12\x17.backend.v1.UserRequest\x1a\x16.google.protobuf.EmptyB=Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17\x62\x61\x63kend/v1/access.proto\x12\nbackend.v1\x1a\x18\x63ommon/v1/identity.proto\x1a\x1bgoogle/protobuf/empty.proto\"\x1f\n\x0c\x46leetRequest\x12\x0f\n\x07session\x18\x01 \x01(\t\"\x19\n\x05\x46leet\x12\x10\n\x08node_ids\x18\x01 \x03(\t\"/\n\x0bUserRequest\x12\x0f\n\x07session\x18\x01 \x01(\t\x12\x0f\n\x07node_id\x18\x02 \x01(\t2\xf7\x01\n\x06\x41\x63\x63\x65ss\x12\x38\n\x08Register\x12\x15.common.v1.Enrollment\x1a\x15.common.v1.Credential\x12;\n\nCheckAgent\x12\x15.common.v1.Credential\x1a\x16.google.protobuf.Empty\x12<\n\tCheckUser\x12\x17.backend.v1.UserRequest\x1a\x16.google.protobuf.Empty\x12\x38\n\tListNodes\x12\x18.backend.v1.FleetRequest\x1a\x11.backend.v1.FleetB=Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -34,8 +34,12 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'backend.v1.access_pb2', _gl
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1'
-  _globals['_USERREQUEST']._serialized_start=94
-  _globals['_USERREQUEST']._serialized_end=141
-  _globals['_ACCESS']._serialized_start=144
-  _globals['_ACCESS']._serialized_end=333
+  _globals['_FLEETREQUEST']._serialized_start=94
+  _globals['_FLEETREQUEST']._serialized_end=125
+  _globals['_FLEET']._serialized_start=127
+  _globals['_FLEET']._serialized_end=152
+  _globals['_USERREQUEST']._serialized_start=154
+  _globals['_USERREQUEST']._serialized_end=201
+  _globals['_ACCESS']._serialized_start=204
+  _globals['_ACCESS']._serialized_end=451
 # @@protoc_insertion_point(module_scope)
