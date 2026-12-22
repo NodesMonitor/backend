@@ -79,6 +79,7 @@ def test_internal_authorization(accounts):
     rpc, context = Access(), Context()
     node, token = a.post("/api/nodes", json={"name": "Node"}).json()["token"].split(".")
     credential = rpc.Register(Enrollment(node_id=node, token=token), context)
+    assert a.post(f"/api/nodes/{node}/revoke?token_only=true").status_code == 404
     rpc.CheckAgent(credential, context)
     with pytest.raises(PermissionError):
         rpc.CheckAgent(Credential(node_id=str(uuid4()), key=credential.key), context)

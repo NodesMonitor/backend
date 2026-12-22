@@ -114,13 +114,14 @@ def routes(user):
             return issue(db, account["project_id"], node)
 
     @router.post("/{node}/revoke")
-    def revoke(node: UUID, account=Depends(user)):
+    def revoke(node: UUID, token_only: bool = False, account=Depends(user)):
         with connect() as db:
             if not db.execute("""
                 UPDATE nodes SET key_digest=NULL, token_digest=NULL, token_expires=NULL, enrolled_at=NULL
-                WHERE id=%s AND project_id=%s RETURNING id
-            """, (node, account["project_id"])).fetchone():
-                raise HTTPException(404, "Сервер недоступен")
+                WHERE id=%s AND project_id=%s AND (NOT %s OR key_digest IS NULL)
+                RETURNING id
+            """, (node, account["project_id"], token_only)).fetchone():
+                raise HTTPException(404, "Сервер недоступен или токен уже использован")
         return {"ok": True}
 
     return router
