@@ -1,0 +1,30 @@
+# Локальные настройки и секреты
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+/secrets/
+
+# Рабочие файлы
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# Окружение Python и результаты проверок
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
