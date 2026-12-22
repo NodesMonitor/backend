@@ -97,3 +97,34 @@ def test_internal_authorization(accounts):
         rpc.ListNodes(fleet, context)
     with pytest.raises(PermissionError):
         rpc.CheckUser(request, context)
+
+
+def test_fleet_management(accounts):
+    a, b = accounts
+    data = {"name": "Node", "group_name": "A", "ip": "192.0.2.1"}
+    result = a.post("/api/nodes", json=data).json()
+    url = "/api/nodes/" + result["id"]
+    group = a.get("/api/groups").json()[0]
+    group_url = "/api/groups/" + group["id"]
+    assert b.get("/api/groups").json() == []
+    assert b.post(group_url + "/edit", json={"name": "B"}).status_code == 404
+    assert b.post(group_url + "/delete").status_code == 404
+    assert b.post(url + "/edit", json=data).status_code == 404
+    assert b.post(url + "/delete").status_code == 404
+    assert b.post(url + "/pin", json={"pinned": True}).status_code == 404
+    assert a.post("/api/groups", json={"name": "A"}).status_code == 409
+    assert a.post("/api/groups", json={"name": "B"}).status_code == 201
+    assert a.post(group_url + "/edit", json={"name": "B"}).status_code == 409
+    assert a.post(group_url + "/edit", json={"name": "C"}).is_success
+    assert a.get("/api/nodes").json()[0]["group_name"] == "C"
+    assert a.post(group_url + "/delete").is_success
+    assert a.get("/api/nodes").json()[0]["group_name"] == ""
+    assert a.post(url + "/edit", json={**data, "ip": "bad"}).status_code == 422
+    assert a.post(url + "/edit", json={"name": "Updated", "ip": "2001:db8::1"}).is_success
+    assert a.post(url + "/pin", json={"pinned": True}).is_success
+    row = a.get("/api/nodes").json()[0]
+    assert row["pinned"] and row["ip"] == "2001:db8::1" and row["token_active"]
+    assert a.post(url + "/delete").is_success
+    assert not a.get("/api/nodes").json()
+    with connect() as db:
+        assert not redeem(db, result["id"], result["token"].split(".")[1])

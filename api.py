@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from store import connect, current_user, digest, hasher, migrate
 from access import serve
 from nodes import routes
+from groups import routes as group_routes
 
 
 @asynccontextmanager
@@ -93,3 +94,4 @@ def me(account=Depends(user)):
 
 
 app.include_router(routes(user))
+app.include_router(group_routes(user))
