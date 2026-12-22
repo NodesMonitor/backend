@@ -8,12 +8,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from store import connect, current_user, digest, hasher, migrate
+from access import serve
+from nodes import routes
 
 
 @asynccontextmanager
 async def lifespan(app):
     migrate()
-    yield
+    rpc = serve()
+    try:
+        yield
+    finally:
+        rpc.stop(3).wait()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -84,3 +90,6 @@ def logout(request: Request, response: Response):
 @app.get("/api/me")
 def me(account=Depends(user)):
     return account
+
+
+app.include_router(routes(user))

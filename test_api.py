@@ -1,0 +1,68 @@
+"""Запускать только с отдельной тестовой базой."""
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+import pytest
+
+from api import app
+from access import redeem
+from store import connect, digest, hasher, migrate
+
+
+@pytest.fixture
+def accounts(monkeypatch):
+    monkeypatch.setenv("AGENT_ENDPOINT", "agent.test:443")
+    migrate()
+    projects, clients = [], []
+    try:
+        for i in range(2):
+            name = str(uuid4())
+            with connect() as db:
+                project = db.execute("INSERT INTO projects(name) VALUES ('test') RETURNING id").fetchone()["id"]
+                projects.append(project)
+                db.execute("INSERT INTO users(login,password_hash,project_id) VALUES (%s,%s,%s)",
+                           (name, hasher.hash(name), project))
+            client = TestClient(app, base_url="https://testserver", headers={"x-nm-request": "1"})
+            assert client.get("/api/nodes").status_code == 401
+            assert client.post("/api/login", json={"login": name, "password": name}).status_code == 200
+            clients.append(client)
+        yield clients
+    finally:
+        with connect() as db:
+            db.execute("DELETE FROM nodes WHERE project_id=ANY(%s)", (projects,))
+            db.execute("DELETE FROM users WHERE project_id=ANY(%s)", (projects,))
+            db.execute("DELETE FROM projects WHERE id=ANY(%s)", (projects,))
+
+
+def test_access_and_single_use(accounts):
+    a, b = accounts
+    r = a.post("/api/nodes", json={"name": "Node"}).json()
+    node, token = r["token"].split(".")
+    assert b.get("/api/nodes").json() == []
+    assert b.post(f"/api/nodes/{node}/token").status_code == 404
+    assert b.post(f"/api/nodes/{node}/revoke").status_code == 404
+
+    def attempt(_):
+        with connect() as db:
+            return redeem(db, node, token)
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(attempt, range(2)))
+    assert sum(bool(r) for r in results) == 1
+    assert attempt(0) is None
+    assert a.post("/api/logout").is_success
+    assert a.get("/api/nodes").status_code == 401
+
+
+def test_expiry_and_revocation(accounts):
+    a, _ = accounts
+    node, token = a.post("/api/nodes", json={"name": "Node"}).json()["token"].split(".")
+    with connect() as db:
+        assert not redeem(db, uuid4(), token)
+        db.execute("UPDATE nodes SET token_expires=now() WHERE id=%s", (node,))
+        assert not redeem(db, node, token)
+    new = a.post(f"/api/nodes/{node}/token").json()["token"].split(".")[1]
+    assert a.post(f"/api/nodes/{node}/revoke").is_success
+    with connect() as db:
+        assert not redeem(db, node, new)
