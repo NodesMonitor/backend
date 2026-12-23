@@ -20,7 +20,10 @@ class Transition(BaseModel):
     event_id: UUID
     incident_id: UUID
     node_id: UUID
-    source: Literal["heartbeat", "tcp"]
+    source: Literal["heartbeat", "tcp", "cpu", "ram", "disk"]
+    reading: float | None = None
+    threshold: int | None = None
+    hold_minutes: int | None = None
     target: str
     action: Literal["open", "recovered", "disabled"]
     effective: AwareDatetime
@@ -39,10 +42,11 @@ def persist(event: Transition):
             return
         if event.action == "open":
             db.execute("""
-                INSERT INTO incidents(id,node_id,source,target,started_at,detected_at)
-                VALUES (%s,%s,%s,%s,%s,%s)
+                INSERT INTO incidents(id,node_id,source,target,started_at,detected_at,
+                                      reading,threshold,hold_minutes)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
             """, (event.incident_id, event.node_id, event.source, event.target,
-                  event.effective, event.detected))
+                  event.effective, event.detected,event.reading,event.threshold,event.hold_minutes))
         else:
             db.execute("""
                 UPDATE incidents SET ended_at=%s,resolution=%s

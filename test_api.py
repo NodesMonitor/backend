@@ -79,6 +79,30 @@ def test_incident_replay_and_scope(accounts):
     assert rows[0]["started_at"] != rows[0]["detected_at"]
 
 
+def test_project_rules_and_mounts(accounts):
+    a, b = accounts
+    rule = {"threshold": 84, "hold_minutes": 0, "enabled": True}
+    for bad in [{"threshold": 0}, {"threshold": 100}, {"hold_minutes": -1},
+                {"hold_minutes": 1441}, {"enabled": "true"}, {"project_id": str(uuid4())}]:
+        assert a.post("/api/rules/disk", json={**rule, **bad}).status_code == 422
+    assert a.post("/api/rules/tcp", json=rule).status_code == 422
+    assert a.post("/api/rules/disk", json=rule).json() == rule
+    assert a.get("/api/rules").json()["disk"] == rule
+    assert not b.get("/api/rules").json()["disk"]["enabled"]
+    node, token = a.post("/api/nodes", json={"name": "Node"}).json()["token"].split(".")
+    with connect() as db:
+        assert redeem(db, node, token)
+        settings = db.execute("SELECT * FROM backend.enabled_rules() WHERE node_id=%s", (node,)).fetchall()
+        assert len(settings) == 1 and settings[0]["threshold"] == 84
+        assert not db.execute("SELECT has_table_privilege('monitoring','backend.alert_rules','SELECT') AS ok").fetchone()["ok"]
+    for mount in ["/", "/var"]:
+        persist(Transition(event_id=uuid4(), incident_id=uuid4(), node_id=node, source="disk",
+                           target=mount, reading=91.4, threshold=84, hold_minutes=0, action="open",
+                           effective="2026-01-01T10:00:30Z", detected="2026-01-01T10:00:30Z"))
+    assert {r["target"] for r in a.get("/api/incidents").json()} == {"/", "/var"}
+    assert b.get("/api/incidents").json() == []
+
+
 def test_tcp_consent(accounts, monkeypatch):
     a, _ = accounts
     data = {"name": "Node", "tcp_target": "1.1.1.1:443"}

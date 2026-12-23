@@ -12,6 +12,7 @@ from access import serve
 from nodes import routes
 from groups import routes as group_routes
 import incidents
+import rules
 
 
 @asynccontextmanager
@@ -100,3 +101,4 @@ def me(account=Depends(user)):
 app.include_router(routes(user))
 app.include_router(group_routes(user))
 app.include_router(incidents.routes(user))
+app.include_router(rules.routes(user))
