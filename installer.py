@@ -1,7 +1,7 @@
 """Build a Bash command using only the configured TLS host and pinned local assets."""
+import re
 from hashlib import sha256
 from pathlib import Path
-import re
 from shlex import quote
 
 SCRIPT = Path("/install/agent.sh")

@@ -2,9 +2,8 @@
 
 from uuid import uuid4
 
-
 from access import redeem
-from store import connect
+from app.database.pool import connect
 from incidents import Transition, persist
 
 

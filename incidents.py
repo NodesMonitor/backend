@@ -1,5 +1,6 @@
 import logging
-from threading import Event as Stop, Thread
+from threading import Event as Stop
+from threading import Thread
 from typing import Literal
 from uuid import UUID
 
@@ -8,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ValidationError
 from redis import Redis
 from redis.exceptions import ResponseError
 
-from store import connect
+from app.database.pool import connect
 from notifications import enqueue
 
 STREAM = "nm:availability"

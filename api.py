@@ -1,24 +1,28 @@
-from contextlib import asynccontextmanager
 import secrets
+from contextlib import asynccontextmanager
 
 from argon2.exceptions import VerifyMismatchError
-from fastapi import FastAPI, Request, Response, HTTPException, Depends
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, Field
 
-from store import connect, current_user, digest, hasher, migrate
-from access import serve
-from nodes import routes
-from groups import routes as group_routes
 import incidents
-import rules
 import notifications
+import rules
 import updates
+from access import serve
+from app.core.security import digest, hasher
+from app.database.migrations import migrate
+from app.database.pool import connect, database
+from app.modules.auth.sessions import current_user
+from groups import routes as group_routes
+from nodes import routes
 
 
 @asynccontextmanager
-async def lifespan(app):
+async def services(app):
     migrate()
     rpc = serve()
     stop, worker = incidents.start()
@@ -32,6 +36,12 @@ async def lifespan(app):
         rpc.stop(3).wait()
 
 
+@asynccontextmanager
+async def lifespan(app):
+    with database():
+        async with services(app):
+            yield
+
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = "__Host-nm"
 
@@ -44,6 +54,10 @@ async def protect(request: Request, call_next):
     response.headers["Cache-Control"] = "no-store"
     return response
 
+
+@app.exception_handler(PoolTimeout)
+async def unavailable(request, exc):
+    return JSONResponse({"detail": "База данных занята"}, status_code=503)
 
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):

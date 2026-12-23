@@ -2,17 +2,25 @@
 
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from api import app
-from store import connect, hasher, migrate
+from app.core.security import hasher
+from app.database.migrations import migrate
+from app.database.pool import connect, database
+
+
+@pytest.fixture(scope="session")
+def db_pool():
+    with database() as pool:
+        migrate()
+        yield pool
 
 
 @pytest.fixture
-def accounts(monkeypatch):
+def accounts(db_pool, monkeypatch):
     monkeypatch.setenv("AGENT_ENDPOINT", "agent.test:443")
-    migrate()
     projects, clients = [], []
     try:
         for i in range(2):

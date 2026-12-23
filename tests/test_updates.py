@@ -3,9 +3,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-
 from access import redeem
-from store import connect
+from app.database.pool import connect
 
 
 def test_updates(accounts, tmp_path, monkeypatch):

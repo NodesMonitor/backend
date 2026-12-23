@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from store import connect
+from app.database.pool import connect
 
 
 class Settings(BaseModel):

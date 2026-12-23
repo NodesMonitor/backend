@@ -3,9 +3,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-
 from access import redeem
-from store import connect
+from app.database.pool import connect
 
 
 def test_access_and_single_use(accounts):
@@ -30,6 +29,7 @@ def test_access_and_single_use(accounts):
 
 def test_install_command(accounts, monkeypatch, tmp_path):
     import hashlib
+
     import installer
 
     script = tmp_path / "agent.sh"

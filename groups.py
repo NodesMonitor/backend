@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, Field
 
-from store import connect
+from app.database.pool import connect
 
 
 class Group(BaseModel):

@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from store import connect
+from app.database.pool import connect
 
 DEFAULTS = {"cpu": (90, 5), "ram": (95, 3), "disk": (85, 0)}
 

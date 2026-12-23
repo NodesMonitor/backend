@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from store import connect
+from app.database.pool import connect
 
 KEY = Path("/run/secrets/notifications")
 logger = logging.getLogger(__name__)
