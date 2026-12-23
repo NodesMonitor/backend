@@ -11,15 +11,19 @@ from store import connect, current_user, digest, hasher, migrate
 from access import serve
 from nodes import routes
 from groups import routes as group_routes
+import incidents
 
 
 @asynccontextmanager
 async def lifespan(app):
     migrate()
     rpc = serve()
+    stop, worker = incidents.start()
     try:
         yield
     finally:
+        stop.set()
+        worker.join(timeout=3)
         rpc.stop(3).wait()
 
 
@@ -95,3 +99,4 @@ def me(account=Depends(user)):
 
 app.include_router(routes(user))
 app.include_router(group_routes(user))
+app.include_router(incidents.routes(user))

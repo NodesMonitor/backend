@@ -10,6 +10,7 @@ from access import Access, redeem
 from backend.v1.access_pb2 import FleetRequest, UserRequest
 from common.v1.identity_pb2 import Credential, Enrollment
 from store import connect, digest, hasher, migrate
+from incidents import Transition, persist
 
 
 @pytest.fixture
@@ -55,6 +56,27 @@ def test_access_and_single_use(accounts):
     assert attempt(0) is None
     assert a.post("/api/logout").is_success
     assert a.get("/api/nodes").status_code == 401
+
+
+def test_incident_replay_and_scope(accounts):
+    a, b = accounts
+    node = a.post("/api/nodes", json={"name": "Node"}).json()["id"]
+    opened = Transition(event_id=uuid4(), incident_id=uuid4(), node_id=node, source="heartbeat",
+                        target="", action="open", effective="2026-01-01T10:00:30Z",
+                        detected="2026-01-01T10:01:30Z")
+    closed = Transition(**{**opened.model_dump(), "event_id": uuid4(), "action": "recovered",
+                           "effective": "2026-01-01T10:02:00Z", "detected": "2026-01-01T10:02:02Z"})
+    persist(opened)
+    persist(opened)
+    assert len(a.get("/api/incidents?active=true").json()) == 1
+    assert b.get("/api/incidents").json() == []
+    persist(closed)
+    persist(opened)
+    persist(closed)
+    assert a.get("/api/incidents?active=true").json() == []
+    rows = a.get("/api/incidents").json()
+    assert len(rows) == 1 and rows[0]["resolution"] == "recovered"
+    assert rows[0]["started_at"] != rows[0]["detected_at"]
 
 
 def test_tcp_consent(accounts, monkeypatch):

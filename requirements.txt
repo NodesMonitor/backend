@@ -4,3 +4,4 @@ psycopg[binary]==3.3.10
 argon2-cffi==25.1.0
 grpcio==1.86.1
 protobuf==7.37.1
+redis==6.4.0
