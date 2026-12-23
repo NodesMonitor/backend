@@ -101,6 +101,14 @@ def start():
 def routes(user):
     router = APIRouter()
 
+    @router.get("/api/incidents/active-count")
+    def active_count(account=Depends(user)):
+        with connect() as db:
+            return db.execute("""
+                SELECT count(*) AS total FROM incidents i JOIN nodes n ON n.id=i.node_id
+                WHERE n.project_id=%s AND i.ended_at IS NULL
+            """, (account["project_id"],)).fetchone()
+
     @router.get("/api/incidents")
     def incidents(account=Depends(user), active: bool = False, offset: int = Query(0, ge=0),
                   limit: int = Query(50, ge=1, le=100)):

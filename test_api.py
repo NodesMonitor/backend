@@ -69,11 +69,14 @@ def test_incident_replay_and_scope(accounts):
     persist(opened)
     persist(opened)
     assert len(a.get("/api/incidents?active=true").json()) == 1
+    assert a.get("/api/incidents/active-count").json() == {"total": 1}
+    assert b.get("/api/incidents/active-count").json() == {"total": 0}
     assert b.get("/api/incidents").json() == []
     persist(closed)
     persist(opened)
     persist(closed)
     assert a.get("/api/incidents?active=true").json() == []
+    assert a.get("/api/incidents/active-count").json() == {"total": 0}
     rows = a.get("/api/incidents").json()
     assert len(rows) == 1 and rows[0]["resolution"] == "recovered"
     assert rows[0]["started_at"] != rows[0]["detected_at"]
