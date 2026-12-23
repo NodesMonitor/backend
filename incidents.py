@@ -9,6 +9,7 @@ from redis import Redis
 from redis.exceptions import ResponseError
 
 from store import connect
+from notifications import enqueue
 
 STREAM = "nm:availability"
 GROUP = "incidents"
@@ -37,8 +38,9 @@ def persist(event: Transition):
             ON CONFLICT DO NOTHING RETURNING event_id
         """, (event.event_id,)).fetchone():
             return
-        if not db.execute("SELECT id FROM nodes WHERE id=%s FOR KEY SHARE",
-                          (event.node_id,)).fetchone():
+        node = db.execute("SELECT name,project_id FROM nodes WHERE id=%s FOR KEY SHARE",
+                          (event.node_id,)).fetchone()
+        if not node:
             return
         if event.action == "open":
             db.execute("""
@@ -46,12 +48,15 @@ def persist(event: Transition):
                                       reading,threshold,hold_minutes)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
             """, (event.incident_id, event.node_id, event.source, event.target,
-                  event.effective, event.detected,event.reading,event.threshold,event.hold_minutes))
+                  event.effective, event.detected, event.reading, event.threshold, event.hold_minutes))
         else:
-            db.execute("""
+            updated = db.execute("""
                 UPDATE incidents SET ended_at=%s,resolution=%s
                 WHERE id=%s AND node_id=%s AND source=%s AND ended_at IS NULL
             """, (event.effective, event.action, event.incident_id, event.node_id, event.source))
+            if not updated.rowcount:
+                return
+        enqueue(db, event, node)
 
 
 def consume(client, stop):

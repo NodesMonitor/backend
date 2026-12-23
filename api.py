@@ -13,6 +13,7 @@ from nodes import routes
 from groups import routes as group_routes
 import incidents
 import rules
+import notifications
 
 
 @asynccontextmanager
@@ -20,11 +21,13 @@ async def lifespan(app):
     migrate()
     rpc = serve()
     stop, worker = incidents.start()
+    delivery = notifications.start(stop)
     try:
         yield
     finally:
         stop.set()
         worker.join(timeout=3)
+        delivery.join(timeout=7)
         rpc.stop(3).wait()
 
 
@@ -102,3 +105,4 @@ app.include_router(routes(user))
 app.include_router(group_routes(user))
 app.include_router(incidents.routes(user))
 app.include_router(rules.routes(user))
+app.include_router(notifications.routes(user))

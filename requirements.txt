@@ -5,3 +5,4 @@ argon2-cffi==25.1.0
 grpcio==1.86.1
 protobuf==7.37.1
 redis==6.4.0
+cryptography==46.0.7
