@@ -155,6 +155,15 @@ def test_notification_delivery(accounts, monkeypatch, tmp_path):
     assert all(r["state"] == "sent" and r["sent_at"] for r in history)
     assert "CPU" in history[1]["message"] and token not in str(history)
     assert b.get(path + "/history").json() == []
+    monkeypatch.setattr(notifications, "send", lambda *_: ("Ошибка соединения", 1))
+    persist(opened.model_copy(update={"event_id": uuid4(), "incident_id": uuid4(), "source": "ram"}))
+    for _ in range(5):
+        with connect() as db:
+            db.execute("UPDATE deliveries SET next_at=now() WHERE project_id=%s AND state='pending'",
+                       (project,))
+        assert notifications.deliver()
+    failed = a.get(path + "/history").json()[0]
+    assert failed["state"] == "failed" and failed["attempts"] == 5 and failed["next_at"] is None
     persist(opened.model_copy(update={"event_id": uuid4(), "incident_id": uuid4()}))
     assert a.post(path, json={**channel, "enabled": False}).is_success
     assert a.get(path + "/history").json()[0]["state"] == "cancelled"
