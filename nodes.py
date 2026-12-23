@@ -1,5 +1,4 @@
 import os
-from ipaddress import ip_address
 import secrets
 from uuid import UUID
 
@@ -9,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress
 
 from store import connect, digest
 from installer import commands
+import tcp
 
 
 class Node(BaseModel):
@@ -21,17 +21,8 @@ class Node(BaseModel):
     ip: IPvAnyAddress | None = None
 
     def values(self, db, project):
-        if self.tcp_target:
-            try:
-                address, port = self.tcp_target.rsplit(":", 1)
-                ip = ip_address(address.removeprefix("[").removesuffix("]"))
-                canonical = f"[{ip}]:{int(port)}" if ip.version == 6 else f"{ip}:{int(port)}"
-                if (not ip.is_global or ip.is_multicast or ip.is_reserved or "%" in address
-                        or not 1 <= int(port) <= 65535 or canonical != self.tcp_target
-                        or canonical not in os.getenv("TCP_TARGETS", "").split(",")):
-                    raise ValueError
-            except ValueError:
-                raise HTTPException(422, "Укажите разрешённый администратором публичный IP и порт TCP") from None
+        if self.tcp_target and not tcp.allowed(self.tcp_target):
+            raise HTTPException(422, "Укажите разрешённую администратором цель TCP")
         if self.group_name:
             db.execute("""
                 INSERT INTO node_groups(project_id,name) VALUES (%s,%s)
@@ -65,13 +56,23 @@ def routes(user):
     @router.get("")
     def list_nodes(account=Depends(user)):
         with connect() as db:
-            return db.execute("""
+            rows = db.execute("""
                 SELECT n.id, name, coalesce(group_name,'') AS group_name, country, provider,
-                       host(ip) AS ip, tcp_target, enrolled_at, p.node_id IS NOT NULL AS pinned,
+                       host(ip) AS ip, n.tcp_target, n.enrolled_at, p.node_id IS NOT NULL AS pinned,
+                       t.peer AS tcp_peer, n.tcp_extra, n.tcp_interval, n.tcp_timeout, n.tcp_failures,
                        coalesce(token_expires>now(),false) AS token_active
-                FROM nodes n LEFT JOIN pins p ON p.node_id=n.id AND p.user_id=%s
+                FROM nodes n JOIN tcp_nodes t USING(id) LEFT JOIN pins p ON p.node_id=n.id AND p.user_id=%s
                 WHERE project_id=%s ORDER BY created_at DESC
             """, (account["user_id"], account["project_id"])).fetchall()
+            for row in rows:
+                row["tcp_peer"] = tcp.peer_address(row["tcp_peer"])
+                row["tcp_paused"] = any(not tcp.allowed(target, row["tcp_peer"])
+                                        for target in [row["tcp_target"], *row["tcp_extra"]] if target)
+            return rows
+
+    @router.post("/{node}/tcp")
+    def configure_tcp(node: UUID, data: tcp.Settings, account=Depends(user)):
+        return tcp.configure(node, data, account["project_id"])
 
     @router.post("", status_code=201)
     def create(data: Node, account=Depends(user)):
@@ -91,11 +92,14 @@ def routes(user):
         project = account["project_id"]
         with connect() as db:
             try:
+                name, group, country, provider, target, ip = data.values(db, project)
                 row = db.execute("""
-                    UPDATE nodes SET name=%s,group_name=%s,country=%s,provider=%s,
-                                     tcp_target=%s,ip=%s
+                    UPDATE nodes SET name=%s,group_name=%s,country=%s,provider=%s,ip=%s,
+                                     tcp_extra=CASE WHEN %s AND tcp_target<>%s THEN '{}' ELSE tcp_extra END,
+                                     tcp_target=CASE WHEN %s THEN %s ELSE tcp_target END
                     WHERE id=%s AND project_id=%s RETURNING id
-                """, (*data.values(db, project), node, project)).fetchone()
+                """, (name, group, country, provider, ip, "tcp_target" in data.model_fields_set, target,
+                      "tcp_target" in data.model_fields_set, target, node, project)).fetchone()
             except UniqueViolation:
                 raise HTTPException(409, "Сервер с таким именем уже есть") from None
             if not row:
@@ -132,7 +136,8 @@ def routes(user):
     def revoke(node: UUID, token_only: bool = False, account=Depends(user)):
         with connect() as db:
             if not db.execute("""
-                UPDATE nodes SET key_digest=NULL, token_digest=NULL, token_expires=NULL, enrolled_at=NULL
+                UPDATE nodes SET key_digest=NULL, token_digest=NULL, token_expires=NULL, enrolled_at=NULL,
+                                 tcp_peer=NULL, tcp_seen=NULL, tcp_target='', tcp_extra='{}'
                 WHERE id=%s AND project_id=%s AND (NOT %s OR key_digest IS NULL)
                 RETURNING id
             """, (node, account["project_id"], token_only)).fetchone():
