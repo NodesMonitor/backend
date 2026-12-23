@@ -134,6 +134,10 @@ def routes(user):
                 RETURNING id
             """, (node, account["project_id"], token_only)).fetchone():
                 raise HTTPException(404, "Сервер недоступен или токен уже использован")
+            db.execute("DELETE FROM update_devices WHERE node_id=%s", (node,))
+            db.execute("""UPDATE update_jobs SET stage='failed', reason='revoked',
+                         finished_at=now(),changed_at=now() WHERE node_id=%s AND finished_at IS NULL""",
+                       (node,))
         return {"ok": True}
 
     return router

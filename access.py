@@ -9,6 +9,7 @@ from backend.v1 import access_pb2_grpc
 from backend.v1.access_pb2 import Fleet
 from common.v1.identity_pb2 import Credential
 from store import connect, current_user, digest
+from updates import exchange
 
 
 def redeem(db, node, token):
@@ -32,6 +33,14 @@ def node_id(request, context):
 
 
 class Access(access_pb2_grpc.AccessServicer):
+    def ExchangeUpdate(self, request, context):
+        node_id(request.credential, context)
+        with connect() as db:
+            result = exchange(db, request)
+            if result is None:
+                context.abort(grpc.StatusCode.UNAUTHENTICATED, "invalid credential")
+            return result
+
     def ListNodes(self, request, context):
         with connect() as db:
             account = current_user(db, request.session)

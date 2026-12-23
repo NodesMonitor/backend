@@ -14,6 +14,7 @@ from groups import routes as group_routes
 import incidents
 import rules
 import notifications
+import updates
 
 
 @asynccontextmanager
@@ -106,3 +107,4 @@ app.include_router(group_routes(user))
 app.include_router(incidents.routes(user))
 app.include_router(rules.routes(user))
 app.include_router(notifications.routes(user))
+app.include_router(updates.routes(user))
