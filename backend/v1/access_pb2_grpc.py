@@ -5,6 +5,7 @@ import warnings
 
 from backend.v1 import access_pb2 as backend_dot_v1_dot_access__pb2
 from common.v1 import identity_pb2 as common_dot_v1_dot_identity__pb2
+from common.v1 import update_pb2 as common_dot_v1_dot_update__pb2
 from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 
 GRPC_GENERATED_VERSION = '1.86.1'
@@ -56,6 +57,11 @@ class AccessStub:
                 request_serializer=backend_dot_v1_dot_access__pb2.FleetRequest.SerializeToString,
                 response_deserializer=backend_dot_v1_dot_access__pb2.Fleet.FromString,
                 _registered_method=True)
+        self.ExchangeUpdate = channel.unary_unary(
+                '/backend.v1.Access/ExchangeUpdate',
+                request_serializer=backend_dot_v1_dot_access__pb2.UpdateRequest.SerializeToString,
+                response_deserializer=common_dot_v1_dot_update__pb2.UpdateJob.FromString,
+                _registered_method=True)
 
 
 class AccessServicer:
@@ -85,6 +91,12 @@ class AccessServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ExchangeUpdate(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_AccessServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -107,6 +119,11 @@ def add_AccessServicer_to_server(servicer, server):
                     servicer.ListNodes,
                     request_deserializer=backend_dot_v1_dot_access__pb2.FleetRequest.FromString,
                     response_serializer=backend_dot_v1_dot_access__pb2.Fleet.SerializeToString,
+            ),
+            'ExchangeUpdate': grpc.unary_unary_rpc_method_handler(
+                    servicer.ExchangeUpdate,
+                    request_deserializer=backend_dot_v1_dot_access__pb2.UpdateRequest.FromString,
+                    response_serializer=common_dot_v1_dot_update__pb2.UpdateJob.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -217,6 +234,33 @@ class Access:
             '/backend.v1.Access/ListNodes',
             backend_dot_v1_dot_access__pb2.FleetRequest.SerializeToString,
             backend_dot_v1_dot_access__pb2.Fleet.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ExchangeUpdate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/backend.v1.Access/ExchangeUpdate',
+            backend_dot_v1_dot_access__pb2.UpdateRequest.SerializeToString,
+            common_dot_v1_dot_update__pb2.UpdateJob.FromString,
             options,
             channel_credentials,
             insecure,
