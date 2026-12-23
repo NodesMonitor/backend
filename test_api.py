@@ -58,6 +58,32 @@ def test_access_and_single_use(accounts):
     assert a.get("/api/nodes").status_code == 401
 
 
+def test_install_command(accounts, monkeypatch, tmp_path):
+    import hashlib
+    import installer
+    script = tmp_path / "agent.sh"
+    monkeypatch.setattr(installer, "SCRIPT", script)
+    a, b = accounts
+    node = a.post("/api/nodes", json={"name": "Test"}).json()
+    assert "command" not in node
+    script.write_bytes(b"fixture")
+    url = f"/api/nodes/{node['id']}/token"
+    assert b.post(url).status_code == 404
+    response = a.post(url)
+    info = response.json()
+    assert response.headers["Cache-Control"] == "no-store"
+    assert info["name"] == "Test"
+    assert info["command"].endswith("<<<" + info["token"] + "); }")
+    assert info["token"] not in info["manual_command"]
+    assert "https://agent.test:443/install/agent.sh" in info["command"]
+    assert hashlib.sha256(b"fixture").hexdigest() in info["command"]
+    assert not installer.commands("invalid;id:443", info["token"])
+    with connect() as db:
+        assert redeem(db, node["id"], node["token"].split(".")[1]) is None
+        assert redeem(db, node["id"], info["token"].split(".")[1])
+        assert redeem(db, node["id"], info["token"].split(".")[1]) is None
+
+
 def test_incident_replay_and_scope(accounts):
     a, b = accounts
     node = a.post("/api/nodes", json={"name": "Node"}).json()["id"]

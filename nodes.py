@@ -8,6 +8,7 @@ from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress
 
 from store import connect, digest
+from installer import commands
 
 
 class Node(BaseModel):
@@ -49,11 +50,13 @@ def issue(db, project, node):
     result = db.execute("""
         UPDATE nodes SET token_digest=%s, token_expires=now()+interval '15 minutes'
         WHERE id=%s AND project_id=%s AND key_digest IS NULL
-        RETURNING id, token_expires
+        RETURNING id, name, token_expires
     """, (digest(token), node, project)).fetchone()
     if not result:
         raise HTTPException(404, "Сервер недоступен или уже подключён")
-    return {**result, "token": f"{node}.{token}", "endpoint": os.environ["AGENT_ENDPOINT"]}
+    endpoint = os.environ["AGENT_ENDPOINT"]
+    value = f"{node}.{token}"
+    return {**result, "token": value, "endpoint": endpoint, **commands(endpoint, value)}
 
 
 def routes(user):
