@@ -1,4 +1,5 @@
 import os
+from ipaddress import ip_address
 import secrets
 from uuid import UUID
 
@@ -19,6 +20,17 @@ class Node(BaseModel):
     ip: IPvAnyAddress | None = None
 
     def values(self, db, project):
+        if self.tcp_target:
+            try:
+                address, port = self.tcp_target.rsplit(":", 1)
+                ip = ip_address(address.removeprefix("[").removesuffix("]"))
+                canonical = f"[{ip}]:{int(port)}" if ip.version == 6 else f"{ip}:{int(port)}"
+                if (not ip.is_global or ip.is_multicast or ip.is_reserved or "%" in address
+                        or not 1 <= int(port) <= 65535 or canonical != self.tcp_target
+                        or canonical not in os.getenv("TCP_TARGETS", "").split(",")):
+                    raise ValueError
+            except ValueError:
+                raise HTTPException(422, "Укажите разрешённый администратором публичный IP и порт TCP") from None
         if self.group_name:
             db.execute("""
                 INSERT INTO node_groups(project_id,name) VALUES (%s,%s)

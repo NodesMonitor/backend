@@ -57,6 +57,19 @@ def test_access_and_single_use(accounts):
     assert a.get("/api/nodes").status_code == 401
 
 
+def test_tcp_consent(accounts, monkeypatch):
+    a, _ = accounts
+    data = {"name": "Node", "tcp_target": "1.1.1.1:443"}
+    monkeypatch.delenv("TCP_TARGETS", raising=False)
+    assert a.post("/api/nodes", json=data).status_code == 422
+    for bad in ["127.0.0.1:80", "[::1]:443", "169.254.169.254:80", "10.0.0.1:443",
+                "redis:6379", "1.1.1.1:0", "[::ffff:7f00:1]:80", "224.1.2.3:53"]:
+        monkeypatch.setenv("TCP_TARGETS", bad)
+        assert a.post("/api/nodes", json={**data, "tcp_target": bad}).status_code == 422
+    monkeypatch.setenv("TCP_TARGETS", data["tcp_target"])
+    assert a.post("/api/nodes", json=data).is_success
+
+
 def test_expiry_and_revocation(accounts):
     a, _ = accounts
     node, token = a.post("/api/nodes", json={"name": "Node"}).json()["token"].split(".")
