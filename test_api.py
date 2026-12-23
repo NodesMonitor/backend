@@ -212,6 +212,8 @@ def test_updates(accounts, tmp_path, monkeypatch):
     assert b.post(url, json=data).status_code == 404
     assert a.post(url, json={**data, "command": "custom"}).status_code == 422
     assert a.post(url, json={**data, "version": "../0"}).status_code == 422
+    (tmp_path / "agent-1.0.0-amd64.nmu").write_bytes(b"fixture")
+    assert a.post(url, json={**data, "version": "1.0.0"}).status_code == 422
     with ThreadPoolExecutor(max_workers=2) as pool:
         replies = list(pool.map(lambda _: a.post(url, json=data), range(2)))
     assert sorted(r.status_code for r in replies) == [201,409]

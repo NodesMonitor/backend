@@ -105,7 +105,8 @@ def routes(user):
                           (node,)).fetchone():
                 raise HTTPException(409, "Для сервера уже запущено обновление")
             current = device[data.component]
-            if (tuple(map(int, data.version.split("."))) <= tuple(map(int, current.split(".")))
+            if (data.version.partition(".")[0] != current.partition(".")[0]
+                    or tuple(map(int, data.version.split("."))) <= tuple(map(int, current.split(".")))
                     or dict(**data.model_dump(), arch=device["arch"]) not in releases()):
                 raise HTTPException(422, "Выберите доступную более новую версию")
             return db.execute("""
