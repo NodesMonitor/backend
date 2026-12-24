@@ -1,6 +1,4 @@
 import logging
-from threading import Event as Stop
-from threading import Thread
 
 from pydantic import ValidationError
 from redis import Redis
@@ -47,10 +45,3 @@ def run(stop):
             except Exception:
                 logger.warning("Availability consumer interrupted, retrying")
                 stop.wait(2)
-
-
-def start():
-    stop = Stop()
-    thread = Thread(target=run, args=(stop,), daemon=True)
-    thread.start()
-    return stop, thread

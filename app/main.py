@@ -1,10 +1,11 @@
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
+from app.core.config import embedded_workers
 from app.core.errors import ServiceError
 from app.database.migrations import migrate
 from app.database.pool import connect, database
@@ -16,30 +17,20 @@ from app.modules.nodes.router import router as nodes_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.rules.router import router as rules_router
 from app.modules.updates.router import router as updates_router
-from app.workers import events
-from app.workers import notifications as delivery_worker
-
-
-@asynccontextmanager
-async def services(app):
-    migrate()
-    rpc = serve()
-    stop, worker = events.start()
-    delivery = delivery_worker.start(stop)
-    try:
-        yield
-    finally:
-        stop.set()
-        worker.join(timeout=3)
-        delivery.join(timeout=7)
-        rpc.stop(3).wait()
+from app.workers.runtime import workers
 
 
 @asynccontextmanager
 async def lifespan(app):
+    embedded = embedded_workers()
     with database():
-        async with services(app):
-            yield
+        migrate()
+        rpc = serve()
+        try:
+            with workers() if embedded else nullcontext():
+                yield
+        finally:
+            rpc.stop(3).wait()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

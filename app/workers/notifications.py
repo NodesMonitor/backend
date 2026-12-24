@@ -1,5 +1,4 @@
 import logging
-from threading import Thread
 
 from cryptography.exceptions import InvalidTag
 
@@ -42,9 +41,3 @@ def run(stop):
             logger.warning("Notification queue unavailable")
             busy = False
         stop.wait(1 if busy else 3)
-
-
-def start(stop):
-    worker = Thread(target=run, args=(stop,), daemon=True)
-    worker.start()
-    return worker

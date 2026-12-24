@@ -17,3 +17,11 @@ class DatabaseSettings:
         if not 1 <= size <= 100:
             raise ValueError("BACKEND_POOL_SIZE must be between 1 and 100")
         return cls(max_connections=size)
+
+
+def embedded_workers() -> bool:
+    # Old Compose files run a single container. New ones start a separate worker.
+    mode = os.getenv("BACKEND_WORKERS", "embedded")
+    if mode not in ("embedded", "external"):
+        raise ValueError("BACKEND_WORKERS must be embedded or external")
+    return mode == "embedded"
