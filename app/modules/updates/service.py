@@ -1,0 +1,100 @@
+import re
+from pathlib import Path
+from uuid import UUID
+
+from app.core.errors import ServiceError
+from app.core.security import digest
+from app.database.pool import connect
+from app.modules.updates import repository
+from app.modules.updates.schemas import VERSION, Request
+from common.v1.update_pb2 import UpdateJob
+
+ROOT = Path("/releases")
+PACKAGE = re.compile(rf"(agent|helper)-({VERSION})-(amd64|arm64)\.nmu")
+STAGES = ("queued", "delivered", "checking", "applying", "verifying", "rolling_back")
+REASONS = {
+    "",
+    "untrusted",
+    "digest",
+    "incompatible",
+    "download",
+    "storage",
+    "apply",
+    "timeout",
+    "interrupted",
+    "rollback_failed",
+    "busy",
+    "invalid",
+    "helper_unavailable",
+}
+
+
+def releases():
+    return [
+        dict(component=m[1], version=m[2], arch=m[3])
+        for f in ROOT.glob("*.nmu")
+        if (m := PACKAGE.fullmatch(f.name)) and not f.is_symlink() and f.is_file()
+    ]
+
+
+def exchange(db, req):
+    empty = UpdateJob()
+    node = UUID(req.credential.node_id)
+    if not repository.lock_enrollment(db, node, digest(req.credential.key)):
+        return None
+    if req.arch not in ("amd64", "arm64") or not all(
+        re.fullmatch(VERSION, v) for v in (req.agent_version, req.helper_version)
+    ):
+        return empty
+    repository.record_device(db, node, req.arch, req.agent_version, req.helper_version)
+    job = repository.lock_job(db, node)
+    if not job:
+        return empty
+    result = req.result
+    installed = req.agent_version if job["component"] == "agent" else req.helper_version
+    if job["stage"] == "queued":
+        repository.mark_delivered(db, job["id"])
+    elif result.id == str(job["id"]):
+        stage = result.stage
+        if stage in ("succeeded", "failed") and result.reason in REASONS:
+            if stage == "succeeded" and (
+                installed != job["version"] or result.rolled_back or result.reason
+            ):
+                return empty
+            if result.rolled_back and installed != job["previous"]:
+                return empty
+            repository.finish(db, stage, result.reason, result.rolled_back, installed, job["id"])
+            return empty
+        if stage in STAGES and STAGES.index(stage) > STAGES.index(job["stage"]):
+            repository.advance(db, stage, job["id"])
+    return UpdateJob(
+        id=str(job["id"]), node_id=str(node), component=job["component"], version=job["version"]
+    )
+
+
+def list_updates(account):
+    project = account["project_id"]
+    with connect() as db:
+        devices = repository.devices(db, project)
+        jobs = repository.jobs(db, project)
+        audit = repository.audit(db, project)
+    return dict(devices=devices, jobs=jobs, audit=audit, releases=releases())
+
+
+def create(node: UUID, data: Request, account):
+    with connect() as db:
+        device = repository.lock_device(db, account["project_id"], node)
+        if not device:
+            raise ServiceError(404, "Обновление недоступно для этого сервера")
+        if repository.active_job(db, node):
+            raise ServiceError(409, "Для сервера уже запущено обновление")
+        current = device[data.component]
+        if (
+            data.version.partition(".")[0] != current.partition(".")[0]
+            or tuple(map(int, data.version.split("."))) <= tuple(map(int, current.split(".")))
+            or dict(**data.model_dump(), arch=device["arch"]) not in releases()
+        ):
+            raise ServiceError(422, "Выберите доступную более новую версию")
+        return repository.create_job(
+            db, node, data.component, data.version, current, account["login"]
+        )

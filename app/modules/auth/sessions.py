@@ -1,12 +1,39 @@
-from app.core.security import digest
+import secrets
+
+from argon2.exceptions import VerifyMismatchError
+
+from app.core.errors import ServiceError
+from app.core.security import digest, hasher
+from app.database.pool import connect
+from app.modules.auth import repository
 
 
 def current_user(db, session):
-    return db.execute(
-        """
-        SELECT u.id AS user_id, u.login, u.project_id, p.name AS project
-        FROM sessions s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=u.project_id
-        WHERE s.digest=%s AND s.expires_at>now()
-    """,
-        (digest(session),),
-    ).fetchone()
+    return repository.current_user(db, digest(session))
+
+
+def authenticate(token: str):
+    with connect() as db:
+        result = current_user(db, token)
+        if not result:
+            raise ServiceError(401, "Войдите в панель")
+        return result
+
+
+def login(login: str, password: str):
+    with connect() as db:
+        account = repository.account(db, login)
+        try:
+            if not account or not hasher.verify(account["password_hash"], password):
+                raise VerifyMismatchError
+        except VerifyMismatchError:
+            raise ServiceError(401, "Неверный логин или пароль") from None
+        session = secrets.token_urlsafe(32)
+        repository.expire_sessions(db)
+        repository.start_session(db, digest(session), account["id"])
+        return session, current_user(db, session)
+
+
+def logout(token: str):
+    with connect() as db:
+        repository.end_session(db, digest(token))

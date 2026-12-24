@@ -2,9 +2,10 @@
 
 from uuid import uuid4
 
-from access import redeem
 from app.database.pool import connect
-from incidents import Transition, persist
+from app.integrations.access import redeem
+from app.modules.incidents.schemas import Transition
+from app.modules.incidents.service import persist
 
 
 def test_incident_replay_and_scope(accounts):

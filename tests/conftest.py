@@ -5,10 +5,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from api import app
 from app.core.security import hasher
 from app.database.migrations import migrate
 from app.database.pool import connect, database
+from app.main import app
 
 
 @pytest.fixture(scope="session")

@@ -3,17 +3,19 @@
 from uuid import uuid4
 
 from app.database.pool import connect
-from incidents import Transition, persist
+from app.modules.incidents.schemas import Transition
+from app.modules.incidents.service import persist
 
 
 def test_notification_delivery(accounts, monkeypatch, tmp_path):
-    import notifications
+    from app.modules.notifications import service as channels
+    from app.workers import notifications
 
     a, b = accounts
     path = "/api/notifications"
     key = tmp_path / "key"
     key.write_text("ab" * 32)
-    monkeypatch.setattr(notifications, "KEY", key)
+    monkeypatch.setattr(channels, "KEY", key)
     sent = []
 
     def fake_send(token, chat, message):
@@ -89,7 +91,7 @@ def test_notification_delivery(accounts, monkeypatch, tmp_path):
 
 
 def test_telegram_protocol(monkeypatch):
-    import notifications
+    from app.integrations import telegram as notifications
 
     class Client:
         status = 429

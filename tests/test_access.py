@@ -4,9 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from access import Access
 from app.core.security import digest
 from app.database.pool import connect
+from app.integrations.access import Access
 from backend.v1.access_pb2 import FleetRequest, UserRequest
 from common.v1.identity_pb2 import Credential, Enrollment
 

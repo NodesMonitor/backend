@@ -6,6 +6,5 @@ COPY common common
 COPY backend backend
 COPY migrations migrations
 COPY app app
-COPY *.py ./
 USER 65532
-CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

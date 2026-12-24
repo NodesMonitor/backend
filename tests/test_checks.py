@@ -1,8 +1,8 @@
 """Запускать только с отдельной тестовой базой."""
 
-from access import redeem
 from app.core.security import digest
 from app.database.pool import connect
+from app.integrations.access import redeem
 
 
 def test_tcp_consent(accounts, monkeypatch):

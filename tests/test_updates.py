@@ -3,12 +3,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-from access import redeem
 from app.database.pool import connect
+from app.integrations.access import redeem
 
 
 def test_updates(accounts, tmp_path, monkeypatch):
-    import updates
+    from app.modules.updates import service as updates
     from backend.v1.access_pb2 import UpdateRequest
     from common.v1.update_pb2 import UpdateResult
 

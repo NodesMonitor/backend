@@ -1,4 +1,5 @@
 """Build a Bash command using only the configured TLS host and pinned local assets."""
+
 import re
 from hashlib import sha256
 from pathlib import Path
@@ -23,7 +24,7 @@ def commands(endpoint, token):
     digest = sha256(data).hexdigest()
     script = (
         'set -eu; umask 077; d=$(mktemp -d); trap \'rm -rf -- "$d"\' EXIT; cd "$d"; '
-        f'curl -qfsS --max-time 60{tls} https://{endpoint}/install/agent.sh -o setup </dev/null; '
+        f"curl -qfsS --max-time 60{tls} https://{endpoint}/install/agent.sh -o setup </dev/null; "
         f'echo "{digest}  setup" | sha256sum --check --status; bash setup {endpoint}'
     )
     # The token is stdin for the installer, never a URL, argument or environment variable.
@@ -31,8 +32,13 @@ def commands(endpoint, token):
     marker = sha256(token.encode()).hexdigest()[:20]
     # Leading space covers ignorespace. Otherwise remove only this exact Bash history entry.
     command = (
-        ' { if [[ $- == *i* && $(HISTTIMEFORMAT= builtin history 1) == *'
-        + marker + '* ]]; then builtin history -d -1; fi; '
-        + '(set +x; ' + run + ' <<<' + quote(token) + '); }'
+        " { if [[ $- == *i* && $(HISTTIMEFORMAT= builtin history 1) == *"
+        + marker
+        + "* ]]; then builtin history -d -1; fi; "
+        + "(set +x; "
+        + run
+        + " <<<"
+        + quote(token)
+        + "); }"
     )
     return {"command": command, "manual_command": "(" + run + ")"}

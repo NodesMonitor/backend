@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from api import app
+from app.main import app
 
 # Compatibility with the standalone frontend. More routes may be added.
 GET = """
