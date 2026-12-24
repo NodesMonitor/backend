@@ -1,11 +1,11 @@
-def issue_token(db, token_digest, node, project):
+def issue_token(db, token_digest, node, project, rotate=False):
     return db.execute(
         """
-        UPDATE nodes SET token_digest=%s, token_expires=now()+interval '15 minutes'
-        WHERE id=%s AND project_id=%s AND key_digest IS NULL
+        UPDATE nodes SET token_digest=%s, token_expires=now()+interval '15 minutes', pending_key=NULL
+        WHERE id=%s AND project_id=%s AND (key_digest IS NOT NULL)=%s
         RETURNING id, name, token_expires
         """,
-        (token_digest, node, project),
+        (token_digest, node, project, rotate),
     ).fetchone()
 
 
@@ -96,7 +96,7 @@ def delete(db, node, project):
 def revoke(db, node, project, token_only):
     return db.execute(
         """
-        UPDATE nodes SET key_digest=NULL, token_digest=NULL, token_expires=NULL, enrolled_at=NULL,
+        UPDATE nodes SET key_digest=NULL,pending_key=NULL, token_digest=NULL, token_expires=NULL, enrolled_at=NULL,
                          tcp_peer=NULL, tcp_seen=NULL, tcp_target='', tcp_extra='{}'
         WHERE id=%s AND project_id=%s AND (NOT %s OR key_digest IS NULL)
         RETURNING id
@@ -122,13 +122,15 @@ def cancel_updates(db, node):
 def redeem(db, key_digest, node, token_digest):
     return db.execute(
         """
-        UPDATE nodes SET token_digest=NULL, token_expires=NULL,
-          enrolled_at=now(), key_digest=%s
+        UPDATE nodes SET token_digest=NULL,
+          token_expires=CASE WHEN key_digest IS NOT NULL THEN now()+interval '15 minutes' END,
+          enrolled_at=coalesce(enrolled_at,now()),
+          pending_key=CASE WHEN key_digest IS NOT NULL THEN %s::bytea END,
+          key_digest=coalesce(key_digest,%s)
         WHERE id=%s AND token_digest=%s AND token_expires>clock_timestamp()
-          AND key_digest IS NULL
         RETURNING id
         """,
-        (key_digest, node, token_digest),
+        (key_digest, key_digest, node, token_digest),
     ).fetchone()
 
 
@@ -137,9 +139,25 @@ def node_ids(db, project):
 
 
 def agent_authorized(db, node, key_digest):
+    row = db.execute(
+        "SELECT key_digest=%s AS active FROM nodes WHERE id=%s AND (key_digest=%s OR pending_key=%s)",
+        (key_digest, node, key_digest, key_digest),
+    ).fetchone()
+    if not row or row["active"]:
+        return row
     return db.execute(
-        "SELECT 1 FROM nodes WHERE id=%s AND key_digest=%s",
-        (node, key_digest),
+        """UPDATE nodes SET key_digest=%s,pending_key=NULL,token_expires=NULL
+           WHERE id=%s AND pending_key=%s AND token_expires>clock_timestamp() RETURNING id""",
+        (key_digest, node, key_digest),
+    ).fetchone()
+
+
+def cancel_rotation(db, node, project):
+    return db.execute(
+        """UPDATE nodes SET pending_key=NULL,token_digest=NULL,token_expires=NULL
+        WHERE id=%s AND project_id=%s AND key_digest IS NOT NULL
+        AND token_expires IS NOT NULL RETURNING id""",
+        (node, project),
     ).fetchone()
 
 

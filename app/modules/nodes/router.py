@@ -49,3 +49,18 @@ def reissue(node: UUID, account=Depends(user)):
 @router.post("/{node}/revoke")
 def revoke(node: UUID, token_only: bool = False, account=Depends(user)):
     return service.revoke(node, token_only, account)
+
+
+@router.post("/{node}/rotate")
+def rotate(node: UUID, account=Depends(user)):
+    return service.rotate(node, account)
+
+
+@router.post("/{node}/cancel-rotation")
+def cancel_rotation(node: UUID, account=Depends(user)):
+    return service.cancel_rotation(node, account)
+
+
+@router.post("/{node}/uninstall")
+def uninstall(node: UUID, account=Depends(user)):
+    return service.uninstall(node, account)

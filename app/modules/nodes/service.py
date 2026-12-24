@@ -14,14 +14,17 @@ from app.modules.nodes.installer import commands
 from app.modules.nodes.schemas import Node, Pin
 
 
-def issue(db, project, node):
+def issue(db, project, node, rotate=False):
     token = secrets.token_urlsafe(32)
-    result = repository.issue_token(db, digest(token), node, project)
+    result = repository.issue_token(db, digest(token), node, project, rotate)
     if not result:
         raise ServiceError(404, "Сервер недоступен или уже подключён")
     endpoint = os.environ["AGENT_ENDPOINT"]
     value = f"{node}.{token}"
-    return {**result, "token": value, "endpoint": endpoint, **commands(endpoint, value)}
+    command = commands(endpoint, value, rotate=rotate)
+    if rotate:
+        result["rotation"] = True
+    return {**result, "token": value, "endpoint": endpoint, **command}
 
 
 def list_nodes(account):
@@ -100,3 +103,25 @@ def revoke(node: UUID, token_only: bool, account):
         repository.remove_device(db, node)
         repository.cancel_updates(db, node)
     return {"ok": True}
+
+
+def rotate(node, account):
+    with connect() as db:
+        return issue(db, account["project_id"], node, True)
+
+
+def cancel_rotation(node, account):
+    with connect() as db:
+        if not repository.cancel_rotation(db, node, account["project_id"]):
+            raise ServiceError(404, "Нет активной замены ключа")
+    return {"ok": True}
+
+
+def uninstall(node, account):
+    with connect() as db:
+        if not repository.user_authorized(db, node, account["project_id"]):
+            raise ServiceError(404, "Сервер недоступен")
+    command = commands(os.environ["AGENT_ENDPOINT"], "", remove=node)
+    if not command:
+        raise ServiceError(409, "Обновите установочный комплект панели")
+    return command
