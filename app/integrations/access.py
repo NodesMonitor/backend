@@ -7,6 +7,7 @@ from google.protobuf.empty_pb2 import Empty
 
 from app.core.security import digest
 from app.database.pool import connect
+from app.integrations import configuration
 from app.modules.auth.sessions import current_user
 from app.modules.nodes import repository
 from app.modules.updates.service import exchange
@@ -73,6 +74,7 @@ class Access(access_pb2_grpc.AccessServicer):
 def serve():
     server = grpc.server(ThreadPoolExecutor(max_workers=8))
     access_pb2_grpc.add_AccessServicer_to_server(Access(), server)
+    configuration.register(server)
     server.add_insecure_port("0.0.0.0:9000")
     server.start()
     return server
