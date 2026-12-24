@@ -1,0 +1,41 @@
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764
+    environment:
+      POSTGRES_DB: nodemonitor
+      POSTGRES_PASSWORD: ${TEST_DB_ADMIN:?Generate a temporary database password}
+      TEST_PASSWORD: ${TEST_PASSWORD:?Generate a temporary test password}
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/500-roles.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "nodemonitor"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  tests:
+    build: ..
+    user: "0"
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      TEST_PASSWORD: ${TEST_PASSWORD:?Generate a temporary test password}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/service/tests:ro
+      - ../requirements-test.txt:/service/requirements-test.txt:ro
+      - ../pyproject.toml:/service/pyproject.toml:ro
+    tmpfs:
+      - /run/secrets
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        printf '%s' "$$TEST_PASSWORD" > /run/secrets/backend
+        python -c "import secrets; print(secrets.token_hex(24))" > /run/secrets/admin
+        pip install -q -r requirements-test.txt ruff==0.16.3
+        ruff check app tests
+        ruff format --check app tests
+        python -m pytest -q -p no:cacheprovider
