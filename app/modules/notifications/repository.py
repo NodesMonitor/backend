@@ -82,3 +82,33 @@ def cancel(db, project):
         """,
         (project,),
     )
+
+
+def claim_delivery(db):
+    # Reserve the oldest pending message per project. If the worker exits, the
+    # row becomes eligible again. next_at also fences a late completion.
+    return db.execute("""
+        WITH candidate AS (
+            SELECT d.id,c.chat_id,c.secret
+            FROM deliveries d JOIN telegram_channels c USING(project_id,revision)
+            WHERE d.state='pending' AND d.next_at<=now() AND c.enabled AND NOT EXISTS (
+                SELECT 1 FROM deliveries p WHERE p.project_id=d.project_id
+                AND p.state='pending' AND p.id<d.id
+            ) ORDER BY d.next_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+        )
+        UPDATE deliveries d SET next_at=clock_timestamp()+interval '60 seconds'
+        FROM candidate c WHERE d.id=c.id
+        RETURNING d.id,d.project_id,d.attempts,d.message,d.next_at,c.chat_id,c.secret
+    """).fetchone()
+
+
+def complete_delivery(db, item, state, error, delay):
+    return db.execute(
+        """
+        UPDATE deliveries SET state=%s,attempts=attempts+1,error=%s,
+            next_at=CASE WHEN %s THEN clock_timestamp()+make_interval(secs=>%s) END,
+            sent_at=CASE WHEN %s THEN clock_timestamp() END
+        WHERE id=%s AND state='pending' AND next_at=%s
+    """,
+        (state, error, state == "pending", delay, state == "sent", item["id"], item["next_at"]),
+    ).rowcount

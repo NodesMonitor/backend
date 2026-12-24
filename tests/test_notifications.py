@@ -115,3 +115,35 @@ def test_telegram_protocol(monkeypatch):
     assert notifications.send("fixture", "1", "test")[1] == 42
     Client.status = 403
     assert notifications.send("fixture", "1", "test")[1] == 0
+
+
+def test_delivery_lease_recovery_and_cancellation(accounts, monkeypatch, tmp_path):
+    from app.modules.notifications import repository, service
+    from app.workers import notifications
+
+    key = tmp_path / "key"
+    key.write_text("cd" * 32)
+    monkeypatch.setattr(service, "KEY", key)
+    client, _ = accounts
+    path = "/api/notifications"
+    channel = {"enabled": True, "chat_id": "-123456", "token": "123456:" + "x" * 35}
+    assert client.post(path, json=channel).is_success
+    assert client.post(path + "/test").status_code == 202
+    with connect() as db:
+        lost = repository.claim_delivery(db)
+    with connect() as db:
+        assert repository.claim_delivery(db) is None
+        db.execute("UPDATE deliveries SET next_at=now() WHERE id=%s", (lost["id"],))
+
+    def slow_send(*args):
+        with connect() as db:
+            db.execute("SET LOCAL lock_timeout='500ms'")
+            db.execute("SELECT id FROM deliveries WHERE id=%s FOR UPDATE NOWAIT", (lost["id"],))
+            assert repository.complete_delivery(db, lost, "sent", None, 0) == 0
+        assert client.post(path + "/remove").is_success
+        return None, 0
+
+    monkeypatch.setattr(notifications, "send", slow_send)
+    assert notifications.deliver()
+    assert client.get(path + "/history").json()[0]["state"] == "cancelled"
+    assert not notifications.deliver()
