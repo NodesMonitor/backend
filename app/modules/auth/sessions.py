@@ -37,3 +37,40 @@ def login(login: str, password: str):
 def logout(token: str):
     with connect() as db:
         repository.end_session(db, digest(token))
+
+
+def active(user, token):
+    with connect() as db:
+        return repository.list_sessions(db, user, digest(token))
+
+
+def close_other(user, token, session):
+    with connect() as db:
+        if not repository.close_other(db, user, digest(token), session):
+            raise ServiceError(404, "Сеанс недоступен")
+    return {"ok": True}
+
+
+def change_password(account, token, data):
+    if data.password == data.current or not data.password.strip():
+        raise ServiceError(400, "Задайте другой пароль")
+    with connect() as db:
+        user = repository.account(db, account["login"])
+        if not user or not current_user(db, token):
+            raise ServiceError(401, "Войдите в панель")
+        try:
+            hasher.verify(user["password_hash"], data.current)
+        except VerifyMismatchError:
+            raise ServiceError(400, "Текущий пароль неверен") from None
+        session = secrets.token_urlsafe(32)
+        repository.replace_password(db, user["id"], hasher.hash(data.password))
+        repository.start_session(db, digest(session), user["id"])
+    return session
+
+
+def rename(account, name):
+    if not name.strip():
+        raise ServiceError(400, "Введите название проекта")
+    with connect() as db:
+        repository.rename(db, account["project_id"], name.strip())
+    return {"project": name.strip()}
