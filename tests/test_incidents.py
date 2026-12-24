@@ -3,9 +3,9 @@
 from uuid import uuid4
 
 from app.database.pool import connect
-from app.integrations.access import redeem
 from app.modules.incidents.schemas import Transition
 from app.modules.incidents.service import persist
+from app.modules.nodes.access import redeem
 
 
 def test_incident_replay_and_scope(accounts):
@@ -63,8 +63,8 @@ def test_project_rules_and_mounts(accounts):
     assert a.get("/api/rules").json()["disk"] == rule
     assert not b.get("/api/rules").json()["disk"]["enabled"]
     node, token = a.post("/api/nodes", json={"name": "Node"}).json()["token"].split(".")
+    assert redeem(node, token)
     with connect() as db:
-        assert redeem(db, node, token)
         settings = db.execute(
             "SELECT * FROM backend.enabled_rules() WHERE node_id=%s", (node,)
         ).fetchall()

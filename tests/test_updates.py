@@ -3,8 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-from app.database.pool import connect
-from app.integrations.access import redeem
+from app.modules.nodes.access import redeem
 
 
 def test_updates(accounts, tmp_path, monkeypatch):
@@ -19,15 +18,13 @@ def test_updates(accounts, tmp_path, monkeypatch):
     url = "/api/updates/" + node
     data = {"component": "agent", "version": "0.4.0"}
     assert a.post(url, json=data).status_code == 404
-    with connect() as db:
-        credential = redeem(db, node, token)
+    credential = redeem(node, token)
     req = UpdateRequest(
         credential=credential, arch="amd64", agent_version="0.3.1", helper_version="0.3.1"
     )
 
     def exchange():
-        with connect() as db:
-            return updates.exchange(db, req)
+        return updates.exchange(req)
 
     assert not exchange().id
     assert b.post(url, json=data).status_code == 404

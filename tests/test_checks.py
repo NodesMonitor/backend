@@ -2,7 +2,7 @@
 
 from app.core.security import digest
 from app.database.pool import connect
-from app.integrations.access import redeem
+from app.modules.nodes.access import redeem
 
 
 def test_tcp_consent(accounts, monkeypatch):
@@ -36,8 +36,8 @@ def test_tcp_settings(accounts, monkeypatch):
     url = f"/api/nodes/{node}/tcp"
     data = dict(enabled=True, host="1.1.1.1", ports=[443, 8443], interval=60, timeout=2, failures=3)
     assert a.post(url, json=data).status_code == 422
+    cred = redeem(node, token)
     with connect() as db:
-        cred = redeem(db, node, token)
         db.execute("SELECT backend.observe_peer(%s,%s,%s)", (node, b"invalid", "1.1.1.1"))
     assert a.post(url, json=data).status_code == 422
 

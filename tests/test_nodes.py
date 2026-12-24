@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from app.database.pool import connect
-from app.integrations.access import redeem
+from app.modules.nodes.access import redeem
 
 
 def test_access_and_single_use(accounts):
@@ -16,8 +16,7 @@ def test_access_and_single_use(accounts):
     assert b.post(f"/api/nodes/{node}/revoke").status_code == 404
 
     def attempt(_):
-        with connect() as db:
-            return redeem(db, node, token)
+        return redeem(node, token)
 
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(attempt, range(2)))
@@ -49,23 +48,21 @@ def test_install_command(accounts, monkeypatch, tmp_path):
     assert "https://agent.test:443/install/agent.sh" in info["command"]
     assert hashlib.sha256(b"fixture").hexdigest() in info["command"]
     assert not installer.commands("invalid;id:443", info["token"])
-    with connect() as db:
-        assert redeem(db, node["id"], node["token"].split(".")[1]) is None
-        assert redeem(db, node["id"], info["token"].split(".")[1])
-        assert redeem(db, node["id"], info["token"].split(".")[1]) is None
+    assert redeem(node["id"], node["token"].split(".")[1]) is None
+    assert redeem(node["id"], info["token"].split(".")[1])
+    assert redeem(node["id"], info["token"].split(".")[1]) is None
 
 
 def test_expiry_and_revocation(accounts):
     a, _ = accounts
     node, token = a.post("/api/nodes", json={"name": "Node"}).json()["token"].split(".")
+    assert not redeem(uuid4(), token)
     with connect() as db:
-        assert not redeem(db, uuid4(), token)
         db.execute("UPDATE nodes SET token_expires=now() WHERE id=%s", (node,))
-        assert not redeem(db, node, token)
+    assert not redeem(node, token)
     new = a.post(f"/api/nodes/{node}/token").json()["token"].split(".")[1]
     assert a.post(f"/api/nodes/{node}/revoke").is_success
-    with connect() as db:
-        assert not redeem(db, node, new)
+    assert not redeem(node, new)
 
 
 def test_fleet_management(accounts):
@@ -95,5 +92,4 @@ def test_fleet_management(accounts):
     assert row["pinned"] and row["ip"] == "2001:db8::1" and row["token_active"]
     assert a.post(url + "/delete").is_success
     assert not a.get("/api/nodes").json()
-    with connect() as db:
-        assert not redeem(db, result["id"], result["token"].split(".")[1])
+    assert not redeem(result["id"], result["token"].split(".")[1])

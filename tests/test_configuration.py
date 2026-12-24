@@ -1,9 +1,8 @@
 import grpc
 import pytest
 
-from app.database.pool import connect
-from app.integrations.access import redeem
 from app.integrations.configuration import Configuration
+from app.modules.nodes.access import redeem
 from backend.v1.configuration_pb2 import ConfigurationRequest
 
 
@@ -38,8 +37,7 @@ def test_configuration_is_private_and_conditional(accounts, monkeypatch):
     before = read(initial.revision)
     target = next(n for n in before.snapshot.nodes if n.node_id == node)
     assert not target.HasField("enrolled_unix_us")
-    with connect() as db:
-        assert redeem(db, node, token)
+    assert redeem(node, token)
     monkeypatch.setenv("TCP_TARGETS", "1.1.1.1:443,1.1.1.1:80")
     assert client.post(
         f"/api/nodes/{node}/tcp", json={"enabled": True, "host": "1.1.1.1", "ports": [443, 80]}

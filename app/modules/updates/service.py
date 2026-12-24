@@ -5,6 +5,7 @@ from uuid import UUID
 from app.core.errors import ServiceError
 from app.core.security import digest
 from app.database.pool import connect
+from app.modules.nodes.access import parse_node
 from app.modules.updates import repository
 from app.modules.updates.schemas import VERSION, Request
 from common.v1.update_pb2 import UpdateJob
@@ -37,9 +38,14 @@ def releases():
     ]
 
 
-def exchange(db, req):
+def exchange(req) -> UpdateJob | None:
+    node = parse_node(req.credential.node_id)
+    with connect() as db:
+        return _exchange(db, node, req)
+
+
+def _exchange(db, node, req):
     empty = UpdateJob()
-    node = UUID(req.credential.node_id)
     if not repository.lock_enrollment(db, node, digest(req.credential.key)):
         return None
     if req.arch not in ("amd64", "arm64") or not all(
