@@ -74,3 +74,8 @@ def uninstall(node: UUID, account=Depends(user)):
 @router.post("/{node}/upgrade-apps")
 def upgrade_apps(node: UUID, account=Depends(user)):
     return service.maintenance(node, account, upgrade=True)
+
+
+@router.post("/{node}/enable-updates")
+def enable_updates(node: UUID, account=Depends(user)):
+    return service.maintenance(node, account, enable_updates=True)

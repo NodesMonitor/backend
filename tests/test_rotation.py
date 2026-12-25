@@ -4,7 +4,7 @@ from app.modules.nodes import access, installer
 def test_key_rotation(accounts, monkeypatch, tmp_path):
     a, b = accounts
     script = tmp_path / "agent.sh"
-    script.write_text("--rotate --remove --upgrade-apps")
+    script.write_text("--rotate --remove --upgrade-apps --enable-updates")
     monkeypatch.setattr(installer, "SCRIPT", script)
     node, token = a.post("/api/nodes", json={"name": "Test"}).json()["token"].split(".")
     url = f"/api/nodes/{node}/"
@@ -12,6 +12,8 @@ def test_key_rotation(accounts, monkeypatch, tmp_path):
     old = access.redeem(node, token)
     assert b.post(url + "rotate").status_code == 404
     assert b.post(url + "uninstall").status_code == 404
+    assert b.post(url + "enable-updates").status_code == 404
+    assert "--enable-updates " + node in a.post(url + "enable-updates").json()["command"]
     assert b.post(url + "upgrade-apps").status_code == 404
     assert "--upgrade-apps " + node in a.post(url + "upgrade-apps").json()["command"]
     assert "--remove " + node in a.post(url + "uninstall").json()["command"]

@@ -126,11 +126,17 @@ def cancel_rotation(node, account):
     return {"ok": True}
 
 
-def maintenance(node, account, *, upgrade=False):
+def maintenance(node, account, *, upgrade=False, enable_updates=False):
     with connect() as db:
         if not repository.user_authorized(db, node, account["project_id"]):
             raise ServiceError(404, "Сервер недоступен")
-    command = commands(os.environ["AGENT_ENDPOINT"], "", remove=node, upgrade=upgrade)
+    command = commands(
+        os.environ["AGENT_ENDPOINT"],
+        "",
+        remove=node,
+        upgrade=upgrade,
+        enable_updates=enable_updates,
+    )
     if not command:
         raise ServiceError(409, "Обновите установочный комплект панели")
     return command
