@@ -27,7 +27,7 @@ from common.v1 import update_pb2 as common_dot_v1_dot_update__pb2
 from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17\x62\x61\x63kend/v1/access.proto\x12\nbackend.v1\x1a\x18\x63ommon/v1/identity.proto\x1a\x16\x63ommon/v1/update.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xa0\x01\n\rUpdateRequest\x12)\n\ncredential\x18\x01 \x01(\x0b\x32\x15.common.v1.Credential\x12\x15\n\ragent_version\x18\x02 \x01(\t\x12\x16\n\x0ehelper_version\x18\x03 \x01(\t\x12\x0c\n\x04\x61rch\x18\x04 \x01(\t\x12\'\n\x06result\x18\x05 \x01(\x0b\x32\x17.common.v1.UpdateResult\"\x1f\n\x0c\x46leetRequest\x12\x0f\n\x07session\x18\x01 \x01(\t\"\x19\n\x05\x46leet\x12\x10\n\x08node_ids\x18\x01 \x03(\t\"/\n\x0bUserRequest\x12\x0f\n\x07session\x18\x01 \x01(\t\x12\x0f\n\x07node_id\x18\x02 \x01(\t2\xba\x02\n\x06\x41\x63\x63\x65ss\x12\x38\n\x08Register\x12\x15.common.v1.Enrollment\x1a\x15.common.v1.Credential\x12;\n\nCheckAgent\x12\x15.common.v1.Credential\x1a\x16.google.protobuf.Empty\x12<\n\tCheckUser\x12\x17.backend.v1.UserRequest\x1a\x16.google.protobuf.Empty\x12\x38\n\tListNodes\x12\x18.backend.v1.FleetRequest\x1a\x11.backend.v1.Fleet\x12\x41\n\x0e\x45xchangeUpdate\x12\x19.backend.v1.UpdateRequest\x1a\x14.common.v1.UpdateJobB=Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17\x62\x61\x63kend/v1/access.proto\x12\nbackend.v1\x1a\x18\x63ommon/v1/identity.proto\x1a\x16\x63ommon/v1/update.proto\x1a\x1bgoogle/protobuf/empty.proto\"m\n\x12\x41pplicationRequest\x12)\n\ncredential\x18\x01 \x01(\x0b\x32\x15.common.v1.Credential\x12,\n\x06report\x18\x02 \x01(\x0b\x32\x1c.common.v1.ApplicationReport\"\xa0\x01\n\rUpdateRequest\x12)\n\ncredential\x18\x01 \x01(\x0b\x32\x15.common.v1.Credential\x12\x15\n\ragent_version\x18\x02 \x01(\t\x12\x16\n\x0ehelper_version\x18\x03 \x01(\t\x12\x0c\n\x04\x61rch\x18\x04 \x01(\t\x12\'\n\x06result\x18\x05 \x01(\x0b\x32\x17.common.v1.UpdateResult\"\x1f\n\x0c\x46leetRequest\x12\x0f\n\x07session\x18\x01 \x01(\t\"\x19\n\x05\x46leet\x12\x10\n\x08node_ids\x18\x01 \x03(\t\"/\n\x0bUserRequest\x12\x0f\n\x07session\x18\x01 \x01(\t\x12\x0f\n\x07node_id\x18\x02 \x01(\t2\x8c\x03\n\x06\x41\x63\x63\x65ss\x12\x38\n\x08Register\x12\x15.common.v1.Enrollment\x1a\x15.common.v1.Credential\x12;\n\nCheckAgent\x12\x15.common.v1.Credential\x1a\x16.google.protobuf.Empty\x12<\n\tCheckUser\x12\x17.backend.v1.UserRequest\x1a\x16.google.protobuf.Empty\x12\x38\n\tListNodes\x12\x18.backend.v1.FleetRequest\x1a\x11.backend.v1.Fleet\x12\x41\n\x0e\x45xchangeUpdate\x12\x19.backend.v1.UpdateRequest\x1a\x14.common.v1.UpdateJob\x12P\n\x13\x45xchangeApplication\x12\x1e.backend.v1.ApplicationRequest\x1a\x19.common.v1.ApplicationJobB=Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -35,14 +35,16 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'backend.v1.access_pb2', _gl
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1'
-  _globals['_UPDATEREQUEST']._serialized_start=119
-  _globals['_UPDATEREQUEST']._serialized_end=279
-  _globals['_FLEETREQUEST']._serialized_start=281
-  _globals['_FLEETREQUEST']._serialized_end=312
-  _globals['_FLEET']._serialized_start=314
-  _globals['_FLEET']._serialized_end=339
-  _globals['_USERREQUEST']._serialized_start=341
-  _globals['_USERREQUEST']._serialized_end=388
-  _globals['_ACCESS']._serialized_start=391
-  _globals['_ACCESS']._serialized_end=705
+  _globals['_APPLICATIONREQUEST']._serialized_start=118
+  _globals['_APPLICATIONREQUEST']._serialized_end=227
+  _globals['_UPDATEREQUEST']._serialized_start=230
+  _globals['_UPDATEREQUEST']._serialized_end=390
+  _globals['_FLEETREQUEST']._serialized_start=392
+  _globals['_FLEETREQUEST']._serialized_end=423
+  _globals['_FLEET']._serialized_start=425
+  _globals['_FLEET']._serialized_end=450
+  _globals['_USERREQUEST']._serialized_start=452
+  _globals['_USERREQUEST']._serialized_end=499
+  _globals['_ACCESS']._serialized_start=502
+  _globals['_ACCESS']._serialized_end=898
 # @@protoc_insertion_point(module_scope)

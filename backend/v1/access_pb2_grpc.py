@@ -62,6 +62,11 @@ class AccessStub:
                 request_serializer=backend_dot_v1_dot_access__pb2.UpdateRequest.SerializeToString,
                 response_deserializer=common_dot_v1_dot_update__pb2.UpdateJob.FromString,
                 _registered_method=True)
+        self.ExchangeApplication = channel.unary_unary(
+                '/backend.v1.Access/ExchangeApplication',
+                request_serializer=backend_dot_v1_dot_access__pb2.ApplicationRequest.SerializeToString,
+                response_deserializer=common_dot_v1_dot_update__pb2.ApplicationJob.FromString,
+                _registered_method=True)
 
 
 class AccessServicer:
@@ -97,6 +102,12 @@ class AccessServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ExchangeApplication(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_AccessServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -124,6 +135,11 @@ def add_AccessServicer_to_server(servicer, server):
                     servicer.ExchangeUpdate,
                     request_deserializer=backend_dot_v1_dot_access__pb2.UpdateRequest.FromString,
                     response_serializer=common_dot_v1_dot_update__pb2.UpdateJob.SerializeToString,
+            ),
+            'ExchangeApplication': grpc.unary_unary_rpc_method_handler(
+                    servicer.ExchangeApplication,
+                    request_deserializer=backend_dot_v1_dot_access__pb2.ApplicationRequest.FromString,
+                    response_serializer=common_dot_v1_dot_update__pb2.ApplicationJob.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -261,6 +277,33 @@ class Access:
             '/backend.v1.Access/ExchangeUpdate',
             backend_dot_v1_dot_access__pb2.UpdateRequest.SerializeToString,
             common_dot_v1_dot_update__pb2.UpdateJob.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ExchangeApplication(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/backend.v1.Access/ExchangeApplication',
+            backend_dot_v1_dot_access__pb2.ApplicationRequest.SerializeToString,
+            common_dot_v1_dot_update__pb2.ApplicationJob.FromString,
             options,
             channel_credentials,
             insecure,
