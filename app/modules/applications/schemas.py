@@ -25,6 +25,7 @@ class Settings(Input):
     transport: Literal["reality", "tls"] = "reality"
     email: str = Field(default="", max_length=200)
     cloudflare: bool = False
+    acme: Literal["auto", "dns-01", "http-01"] = "auto"
 
     @model_validator(mode="after")
     def check(self):
@@ -43,6 +44,10 @@ class Settings(Input):
             raise ValueError("Invalid contact")
         if self.site and (not self.email or not self.http or 443 not in self.tcp):
             raise ValueError("Site requires HTTP, HTTPS and contact")
+        if self.acme == "dns-01" and not self.cloudflare:
+            raise ValueError("DNS-01 requires Cloudflare")
+        if not self.site and self.acme != "auto":
+            raise ValueError("Certificate requires site")
         if self.cloudflare and not self.site:
             raise ValueError("Cloudflare requires site")
         tcp = self.tcp + [self.api_port] + ([80] if self.http else [])

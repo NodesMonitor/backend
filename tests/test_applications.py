@@ -45,11 +45,22 @@ def test_install(accounts, tmp_path, monkeypatch):
         a.post(url + "check", json=dict(plan, settings=dict(settings, tcp=[2222, 443]))).status_code
         == 422
     )
+    for extra in (dict(acme="bogus"), dict(acme="dns-01", cloudflare=False)):
+        bad = dict(plan, settings=dict(settings, **extra))
+        assert a.post(url + "check", json=bad).status_code == 422
+    service.exchange(
+        ApplicationRequest(
+            credential=cred, report=ApplicationReport(node_id=node, package_id=service.LEGACY)
+        )
+    )
+    assert a.post(url + "check", json=plan).status_code == 409
+    exchange()
     check = a.post(url + "check", json=plan).json()["id"]
     assert a.post(url + "check", json=plan).status_code == 409
     cmd = exchange()
     key.public_key().verify(cmd.signature, cmd.specification)
     assert json.loads(cmd.specification)["operation"] == "check"
+    assert json.loads(cmd.specification)["plan"]["settings"]["acme"] == "auto"
     exchange(job_id=check, stage="ready", firewall="strict", ssh_ports=[23])
     secret = "OnlyForTestsNode"
     install = {"confirmed": True, "secret": secret, "check_id": check}

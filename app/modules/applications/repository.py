@@ -24,17 +24,17 @@ def devices(db, project):
     ).fetchall()
 
 
-def record(db, node, installed):
+def record(db, node, installed, package):
     db.execute(
-        """INSERT INTO application_devices VALUES(%s,now(),%s) ON CONFLICT(node_id)
-    DO UPDATE SET seen_at=now(),installed=excluded.installed""",
-        (node, installed),
+        """INSERT INTO application_devices(node_id,seen_at,installed,package_id) VALUES(%s,now(),%s,%s) ON CONFLICT(node_id)
+    DO UPDATE SET seen_at=now(),installed=excluded.installed,package_id=excluded.package_id""",
+        (node, installed, package),
     )
 
 
 def lock_device(db, node, project):
     return db.execute(
-        """SELECT d.installed FROM nodes n JOIN application_devices d ON d.node_id=n.id
+        """SELECT d.installed,d.package_id FROM nodes n JOIN application_devices d ON d.node_id=n.id
     WHERE n.id=%s AND n.project_id=%s AND n.enrolled_at IS NOT NULL AND d.seen_at>now()-interval '45 seconds'
     FOR UPDATE OF n""",
         (node, project),

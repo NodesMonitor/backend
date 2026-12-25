@@ -20,10 +20,11 @@ from . import repository as repo
 from .schemas import Plan, Settings
 
 KEY = Path("/run/secrets/applications")
-PACKAGE = "remnanode-v1"
-STEPS = "checking dependencies download backup configuration firewall site dns website certificate starting verifying rollback".split()
+LEGACY = "remnanode-v1"
+PACKAGE = "remnanode-v2"
+STEPS = "checking dependencies download backup configuration firewall site dns website certificate linking starting verifying rollback".split()
 ERRORS = set(
-    "unsupported occupied installed ssh firewall changed storage download dependencies configuration site starting verifying timeout interrupted rollback_failed invalid busy".split()
+    "unsupported occupied installed ssh firewall changed storage download dependencies configuration site starting verifying timeout interrupted rollback_failed invalid busy site_packages public_ip cf_access cf_record dns_mismatch dns_ipv6 site_files nginx http_timeout http_challenge dns_challenge cf_plugin acme_limit acme_contact certificate cert_mount renewal retry_conflict retry_busy".split()
 )
 
 
@@ -89,6 +90,8 @@ def submit(node, data, account):
         device = repo.lock_device(db, node, project)
         if not device:
             raise ServiceError(404, "Нет связи с совместимым агентом")
+        if device["package_id"] != PACKAGE:
+            raise ServiceError(409, "Обновите Helper до 0.5.2 в разделе «Агенты»")
         if device["installed"] or updates.active_job(db, node) or repo.current(db, node):
             raise ServiceError(409, "Нода уже установлена или сервер занят")
         if isinstance(data, Plan):
@@ -123,13 +126,13 @@ def submit(node, data, account):
     return {"id": job}
 
 
-def command(job, operation):
+def command(job, operation, package=PACKAGE):
     fields = {}
     if operation == "install":
         fields = reveal(job["id"], job["protected"])
     body = json.dumps(
         dict(
-            package_id=PACKAGE,
+            package_id=package,
             id=str(job["id"]),
             node=str(job["node_id"]),
             operation=operation,
@@ -151,11 +154,15 @@ def exchange(req):
             db, node, digest(req.credential.key)
         ):
             return None
-        if r.package_id != PACKAGE or not KEY.is_file():
+        if r.package_id not in (PACKAGE, LEGACY) or not KEY.is_file():
             return empty
-        repo.record(db, node, r.installed)
+        repo.record(db, node, r.installed, r.package_id)
         job = repo.current(db, node)
         if not job:
+            return empty
+        # Old helpers may only finish pre-upgrade plans. Never downgrade a DNS-01 job.
+        if r.package_id == LEGACY and "acme" in job["settings"]["settings"]:
+            repo.progress(db, job["id"], "failed", "unsupported", {}, True)
             return empty
         pending = job["stage"] in ("queued", "delivered")
         check = job["operation"] == "check"
@@ -190,13 +197,13 @@ def exchange(req):
                     r.stage in ("failed", "ready", "succeeded"),
                 )
             if not check and r.stage == "firewall":
-                return command(job, "confirm")
+                return command(job, "confirm", r.package_id)
         elif job["stale"] or (pending and job["expired"]):
             repo.progress(db, job["id"], "failed", "timeout", {}, True)
         elif pending:
             if job["stage"] == "queued":
                 repo.progress(db, job["id"], "delivered", "", {}, False)
-            return command(job, job["operation"])
+            return command(job, job["operation"], r.package_id)
         return empty
 
 
