@@ -1,5 +1,6 @@
 import os
 import secrets
+from typing import Literal
 from uuid import UUID
 
 from psycopg.errors import UniqueViolation
@@ -14,16 +15,19 @@ from app.modules.nodes.installer import commands
 from app.modules.nodes.schemas import Node, Pin
 
 
-def issue(db, project, node, rotate=False):
+def issue(db, project, node, mode: Literal["install", "rotate", "reconnect"] = "install"):
     token = secrets.token_urlsafe(32)
-    result = repository.issue_token(db, digest(token), node, project, rotate)
+    # Reconnecting uses an existing installation but requires a revoked or absent key.
+    result = repository.issue_token(db, digest(token), node, project, mode == "rotate")
     if not result:
         raise ServiceError(404, "Сервер недоступен или уже подключён")
     endpoint = os.environ["AGENT_ENDPOINT"]
     value = f"{node}.{token}"
-    command = commands(endpoint, value, rotate=rotate)
-    if rotate:
+    command = commands(endpoint, value, rotate=mode != "install")
+    if mode == "rotate":
         result["rotation"] = True
+    elif mode == "reconnect":
+        result["reconnect"] = True
     return {**result, "token": value, "endpoint": endpoint, **command}
 
 
@@ -107,7 +111,12 @@ def revoke(node: UUID, token_only: bool, account):
 
 def rotate(node, account):
     with connect() as db:
-        return issue(db, account["project_id"], node, True)
+        return issue(db, account["project_id"], node, "rotate")
+
+
+def reconnect(node: UUID, account):
+    with connect() as db:
+        return issue(db, account["project_id"], node, "reconnect")
 
 
 def cancel_rotation(node, account):

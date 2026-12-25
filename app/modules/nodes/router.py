@@ -56,6 +56,11 @@ def rotate(node: UUID, account=Depends(user)):
     return service.rotate(node, account)
 
 
+@router.post("/{node}/reconnect")
+def reconnect(node: UUID, account=Depends(user)):
+    return service.reconnect(node, account)
+
+
 @router.post("/{node}/cancel-rotation")
 def cancel_rotation(node: UUID, account=Depends(user)):
     return service.cancel_rotation(node, account)
