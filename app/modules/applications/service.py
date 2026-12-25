@@ -81,6 +81,13 @@ def view(account):
         )
 
 
+def validate_retry(device, previous):
+    if device["installed"] and not previous:
+        raise ServiceError(409, "На сервере уже есть файлы ноды")
+    if previous and str(device["retry_id"]) != str(previous):
+        raise ServiceError(409, "Это задание нельзя повторить. Проверьте состояние ноды")
+
+
 def submit(node, data, account):
     if not KEY.is_file():
         raise ServiceError(409, "Не настроена подпись заданий")
@@ -92,15 +99,21 @@ def submit(node, data, account):
             raise ServiceError(404, "Нет связи с совместимым агентом")
         if device["package_id"] != PACKAGE:
             raise ServiceError(409, "Обновите Helper до 0.5.2 в разделе «Агенты»")
-        if device["installed"] or updates.active_job(db, node) or repo.current(db, node):
+        if updates.active_job(db, node) or repo.current(db, node):
             raise ServiceError(409, "Нода уже установлена или сервер занят")
         if isinstance(data, Plan):
-            repo.create(db, job, node, account["login"], "check", data.model_dump(), None)
+            validate_retry(device, data.retry_of)
+            repo.create(
+                db, job, node, account["login"], "check", data.model_dump(mode="json"), None
+            )
         else:
             check = repo.checked(db, node, data.check_id)
             if not check:
                 raise ServiceError(409, "Повторите проверку сервера")
             plan = check["settings"]
+            validate_retry(device, plan.get("retry_of"))
+            if "acme" not in plan["settings"]:
+                raise ServiceError(409, "После обновления повторите проверку сервера")
             secret = data.secret.get_secret_value()
             if not re.fullmatch(r"[A-Za-z0-9_+/=.\-]{8,13000}", secret):
                 raise ServiceError(422, "Проверьте SECRET_KEY")

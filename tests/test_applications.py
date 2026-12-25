@@ -80,7 +80,32 @@ def test_install(accounts, tmp_path, monkeypatch):
     assert (
         json.loads(exchange(job_id=job, stage="firewall").specification)["operation"] == "confirm"
     )
-    exchange(job_id=job, stage="succeeded", installed=True, completed=["checking", secret])
+    exchange(
+        job_id=job,
+        stage="failed",
+        reason="http_timeout",
+        installed=True,
+        completed=["website", "rollback", secret],
+    )
+    result = a.get(api).json()
+    assert result["devices"][0]["retry_id"] == job
+    assert result["jobs"][0]["reason"] == "http_timeout"
+    retry = dict(plan, retry_of=job, settings=dict(settings, acme="dns-01"))
+    assert b.post(url + "check", json=retry).status_code == 404
+    assert a.post(url + "check", json=plan).status_code == 409
+    assert a.post(url + "check", json=dict(retry, retry_of=check)).status_code == 409
+    check = a.post(url + "check", json=retry).json()["id"]
+    assert json.loads(exchange(installed=True).specification)["plan"]["retry_of"] == job
+    exchange(job_id=check, stage="ready", installed=True, firewall="strict", ssh_ports=[23])
+    assert (
+        a.post(url + "install", json=dict(install, check_id=check, confirmed=False)).status_code
+        == 422
+    )
+    retried = a.post(url + "install", json=dict(install, check_id=check)).json()["id"]
+    body = json.loads(exchange(installed=True).specification)
+    assert body["plan"]["retry_of"] == job and body["plan"]["settings"]["acme"] == "dns-01"
+    exchange(job_id=retried, stage="succeeded", installed=True, completed=["checking", secret])
+    assert a.post(url + "check", json=retry).status_code == 409
     response = a.get(api)
     assert secret not in response.text and cf not in response.text
     assert response.json()["jobs"][0]["stage"] == "succeeded"

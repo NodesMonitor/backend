@@ -16,9 +16,17 @@ def save(db, project, settings, token, clear):
     )
 
 
+# A failed preflight must not obscure the last actual site installation.
+RETRY = """(SELECT CASE WHEN j.stage='failed' AND j.progress->'completed' ? 'rollback'
+                        AND j.reason <> 'rollback_failed' THEN j.id END
+    FROM application_jobs j WHERE j.node_id=d.node_id AND j.operation='install'
+      AND (j.stage='succeeded' OR j.progress->'completed' ? 'rollback' OR j.reason='rollback_failed')
+    ORDER BY j.created_at DESC LIMIT 1)"""
+
+
 def devices(db, project):
     return db.execute(
-        """SELECT d.* FROM application_devices d JOIN nodes n ON n.id=d.node_id
+        f"""SELECT d.*,CASE WHEN d.installed THEN {RETRY} END AS retry_id FROM application_devices d JOIN nodes n ON n.id=d.node_id
     WHERE n.project_id=%s AND n.enrolled_at IS NOT NULL""",
         (project,),
     ).fetchall()
@@ -34,7 +42,7 @@ def record(db, node, installed, package):
 
 def lock_device(db, node, project):
     return db.execute(
-        """SELECT d.installed,d.package_id FROM nodes n JOIN application_devices d ON d.node_id=n.id
+        f"""SELECT d.installed,d.package_id,CASE WHEN d.installed THEN {RETRY} END AS retry_id FROM nodes n JOIN application_devices d ON d.node_id=n.id
     WHERE n.id=%s AND n.project_id=%s AND n.enrolled_at IS NOT NULL AND d.seen_at>now()-interval '45 seconds'
     FOR UPDATE OF n""",
         (node, project),

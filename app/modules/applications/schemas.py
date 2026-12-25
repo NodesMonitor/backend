@@ -66,6 +66,7 @@ class Defaults(Input):
 
 class Plan(Input):
     settings: Settings
+    retry_of: UUID | None = Field(default=None, strict=False)
     domain: str = Field(default="", max_length=253)
 
     @model_validator(mode="after")
