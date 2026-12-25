@@ -4,6 +4,7 @@ import grpc
 from google.protobuf.empty_pb2 import Empty
 
 from app.integrations import configuration
+from app.modules.applications import service as applications
 from app.modules.nodes import access
 from app.modules.updates.service import exchange
 from backend.v1 import access_pb2_grpc
@@ -18,6 +19,15 @@ def node_id(request, context):
 
 
 class Access(access_pb2_grpc.AccessServicer):
+    def ExchangeApplication(self, request, context):
+        try:
+            result = applications.exchange(request)
+        except access.InvalidNodeID:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid node id")
+        if result is None:
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "invalid credential")
+        return result
+
     def ExchangeUpdate(self, request, context):
         try:
             result = exchange(request)

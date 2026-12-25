@@ -1,0 +1,98 @@
+import json
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+
+from app.database.pool import connect
+from app.modules.applications import service
+from app.modules.nodes import access
+from backend.v1.access_pb2 import ApplicationRequest
+from common.v1.update_pb2 import ApplicationReport
+
+
+def test_install(accounts, tmp_path, monkeypatch):
+    key = Ed25519PrivateKey.generate()
+    path = tmp_path / "signer"
+    path.write_bytes(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    monkeypatch.setattr(service, "KEY", path)
+    a, b = accounts
+    node, token = a.post("/api/nodes", json={"name": "Test"}).json()["token"].split(".")
+    cred = access.redeem(node, token)
+
+    def exchange(**fields):
+        return service.exchange(
+            ApplicationRequest(
+                credential=cred,
+                report=ApplicationReport(node_id=node, package_id=service.PACKAGE, **fields),
+            )
+        )
+
+    exchange()
+    api = "/api/applications"
+    url = api + "/" + node + "/"
+    settings = {
+        "panel_ip": "192.0.2.15",
+        "site": True,
+        "cloudflare": True,
+        "email": "a@example.org",
+    }
+    cf = "OnlyForTestsCF"
+    assert a.post(api + "/defaults", json={"settings": settings, "token": cf}).is_success
+    assert a.get(api).json()["has_token"] and not b.get(api).json()["has_token"]
+    plan = {"domain": "node.example.org", "settings": settings}
+    assert b.post(url + "check", json=plan).status_code == 404
+    assert (
+        a.post(url + "check", json=dict(plan, settings=dict(settings, tcp=[2222, 443]))).status_code
+        == 422
+    )
+    check = a.post(url + "check", json=plan).json()["id"]
+    assert a.post(url + "check", json=plan).status_code == 409
+    cmd = exchange()
+    key.public_key().verify(cmd.signature, cmd.specification)
+    assert json.loads(cmd.specification)["operation"] == "check"
+    exchange(job_id=check, stage="ready", firewall="strict", ssh_ports=[23])
+    secret = "OnlyForTestsNode"
+    install = {"confirmed": True, "secret": secret, "check_id": check}
+    assert a.post(url + "install", json=dict(install, confirmed=False)).status_code == 422
+    job = a.post(url + "install", json=install).json()["id"]
+    cmd = exchange()
+    key.public_key().verify(cmd.signature, cmd.specification)
+    fields = json.loads(cmd.specification)
+    assert (
+        fields["secret"] == secret and fields["token"] == cf and fields["plan"]["ssh_ports"] == [23]
+    )
+    with connect() as db:
+        data = db.execute("select protected from application_jobs where id=%s", (job,)).fetchone()[
+            "protected"
+        ]
+        assert secret.encode() not in data and cf.encode() not in data
+    assert (
+        json.loads(exchange(job_id=job, stage="firewall").specification)["operation"] == "confirm"
+    )
+    exchange(job_id=job, stage="succeeded", installed=True, completed=["checking", secret])
+    response = a.get(api)
+    assert secret not in response.text and cf not in response.text
+    assert response.json()["jobs"][0]["stage"] == "succeeded"
+    assert not b.get(api).json()["jobs"]
+    with connect() as db:
+        assert not db.execute(
+            "select protected from application_jobs where id=%s", (job,)
+        ).fetchone()["protected"]
+    exchange()
+    second = a.post(url + "check", json=plan).json()["id"]
+    exchange()
+    exchange(job_id=second, stage="ready", firewall="preserve", ssh_ports=[22])
+    pending = a.post(url + "install", json=dict(install, check_id=second)).json()["id"]
+    with connect() as db:
+        db.execute(
+            "UPDATE application_jobs SET created_at=now()-interval '11 minutes' WHERE id=%s",
+            (pending,),
+        )
+    service.expire()
+    with connect() as db:
+        expired = db.execute(
+            "SELECT stage,protected FROM application_jobs WHERE id=%s", (pending,)
+        ).fetchone()
+        assert expired == dict(stage="failed", protected=None)
+    assert a.post("/api/nodes/" + node + "/revoke").is_success
+    assert exchange() is None

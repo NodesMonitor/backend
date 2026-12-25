@@ -1,0 +1,205 @@
+import json
+import os
+import re
+import time
+from pathlib import Path
+from uuid import uuid4
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+from app.core.errors import ServiceError
+from app.core.security import digest
+from app.database.pool import connect
+from app.modules.nodes.access import parse_node
+from app.modules.updates import repository as updates
+from common.v1.update_pb2 import ApplicationJob
+
+from . import repository as repo
+from .schemas import Plan, Settings
+
+KEY = Path("/run/secrets/applications")
+PACKAGE = "remnanode-v1"
+STEPS = "checking dependencies download backup configuration firewall site dns website certificate starting verifying rollback".split()
+ERRORS = set(
+    "unsupported occupied installed ssh firewall changed storage download dependencies configuration site starting verifying timeout interrupted rollback_failed invalid busy".split()
+)
+
+
+def signer():
+    return load_pem_private_key(KEY.read_bytes(), None)
+
+
+def cipher():
+    # Separate the encryption key from the signing seed.
+    import hashlib
+
+    return AESGCM(hashlib.sha256(b"applications-v1\0" + signer().private_bytes_raw()).digest())
+
+
+def protect(identifier, value):
+    nonce = os.urandom(12)
+    return nonce + cipher().encrypt(nonce, json.dumps(value).encode(), str(identifier).encode())
+
+
+def reveal(identifier, data):
+    try:
+        return json.loads(cipher().decrypt(data[:12], data[12:], str(identifier).encode()))
+    except InvalidTag:
+        raise ServiceError(409, "Ключ изменился, введите данные заново") from None
+
+
+def token(data):
+    value = data.get_secret_value() if data else ""
+    if not re.fullmatch(r"[a-zA-Z0-9._-]{10,512}", value):
+        raise ServiceError(422, "Проверьте токен Cloudflare")
+    return value
+
+
+def save(data, account):
+    project = account["project_id"]
+    encrypted = protect(project, token(data.token)) if data.token else None
+    with connect() as db:
+        repo.save(db, project, data.settings.model_dump(), encrypted, data.clear_token)
+    return {"ok": True}
+
+
+def view(account):
+    project = account["project_id"]
+    with connect() as db:
+        defaults = repo.defaults(db, project)
+        return dict(
+            devices=repo.devices(db, project),
+            jobs=repo.jobs(db, project),
+            settings=defaults["settings"]
+            if defaults
+            else Settings.model_construct(panel_ip="").model_dump(),
+            has_token=bool(defaults and defaults["cloudflare"]),
+            enabled=KEY.is_file(),
+        )
+
+
+def submit(node, data, account):
+    if not KEY.is_file():
+        raise ServiceError(409, "Не настроена подпись заданий")
+    project = account["project_id"]
+    job = uuid4()
+    with connect() as db:
+        device = repo.lock_device(db, node, project)
+        if not device:
+            raise ServiceError(404, "Нет связи с совместимым агентом")
+        if device["installed"] or updates.active_job(db, node) or repo.current(db, node):
+            raise ServiceError(409, "Нода уже установлена или сервер занят")
+        if isinstance(data, Plan):
+            repo.create(db, job, node, account["login"], "check", data.model_dump(), None)
+        else:
+            check = repo.checked(db, node, data.check_id)
+            if not check:
+                raise ServiceError(409, "Повторите проверку сервера")
+            plan = check["settings"]
+            secret = data.secret.get_secret_value()
+            if not re.fullmatch(r"[A-Za-z0-9_+/=.\-]{8,13000}", secret):
+                raise ServiceError(422, "Проверьте SECRET_KEY")
+            cf = ""
+            if plan["settings"]["cloudflare"]:
+                if data.token:
+                    cf = token(data.token)
+                else:
+                    defaults = repo.defaults(db, project)
+                    if not defaults or not defaults["cloudflare"]:
+                        raise ServiceError(422, "Введите токен Cloudflare")
+                    cf = reveal(project, defaults["cloudflare"])
+            plan.update({key: check["progress"][key] for key in ("firewall", "ssh_ports")})
+            repo.create(
+                db,
+                job,
+                node,
+                account["login"],
+                "install",
+                plan,
+                protect(job, dict(secret=secret, token=cf)),
+            )
+    return {"id": job}
+
+
+def command(job, operation):
+    fields = {}
+    if operation == "install":
+        fields = reveal(job["id"], job["protected"])
+    body = json.dumps(
+        dict(
+            package_id=PACKAGE,
+            id=str(job["id"]),
+            node=str(job["node_id"]),
+            operation=operation,
+            expires=int(time.time()) + 60,
+            plan=job["settings"],
+            **fields,
+        ),
+        separators=(",", ":"),
+    ).encode()
+    return ApplicationJob(specification=body, signature=signer().sign(body))
+
+
+def exchange(req):
+    node = parse_node(req.credential.node_id)
+    r = req.report
+    empty = ApplicationJob()
+    with connect() as db:
+        if r.node_id != str(node) or not updates.lock_enrollment(
+            db, node, digest(req.credential.key)
+        ):
+            return None
+        if r.package_id != PACKAGE or not KEY.is_file():
+            return empty
+        repo.record(db, node, r.installed)
+        job = repo.current(db, node)
+        if not job:
+            return empty
+        pending = job["stage"] in ("queued", "delivered")
+        check = job["operation"] == "check"
+        if r.job_id == str(job["id"]) and job["stage"] != "queued":
+            if r.stage not in STEPS + ["failed", "ready" if check else "succeeded"]:
+                return empty
+            if r.stage == "ready" and (
+                r.firewall not in ("strict", "preserve")
+                or not r.ssh_ports
+                or len(r.ssh_ports) > 16
+                or not all(0 < p <= 65535 for p in r.ssh_ports)
+            ):
+                return empty
+            if r.stage == "succeeded" and not r.installed:
+                return empty
+            info = dict(
+                ssh_ports=list(r.ssh_ports)[:16],
+                firewall=r.firewall if r.firewall in ("strict", "preserve") else "",
+                received_bytes=r.received_bytes,
+                total_bytes=r.total_bytes,
+                elapsed=r.elapsed,
+                completed=[step for step in STEPS if step in r.completed],
+            )
+            reason = (r.reason if r.reason in ERRORS else "invalid") if r.stage == "failed" else ""
+            if job["progress"] != info or job["stage"] != r.stage:
+                repo.progress(
+                    db,
+                    job["id"],
+                    r.stage,
+                    reason,
+                    info,
+                    r.stage in ("failed", "ready", "succeeded"),
+                )
+            if not check and r.stage == "firewall":
+                return command(job, "confirm")
+        elif job["stale"] or (pending and job["expired"]):
+            repo.progress(db, job["id"], "failed", "timeout", {}, True)
+        elif pending:
+            if job["stage"] == "queued":
+                repo.progress(db, job["id"], "delivered", "", {}, False)
+            return command(job, job["operation"])
+        return empty
+
+
+def expire():
+    with connect() as db:
+        repo.expire(db)

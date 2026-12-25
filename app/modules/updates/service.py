@@ -5,6 +5,7 @@ from uuid import UUID
 from app.core.errors import ServiceError
 from app.core.security import digest
 from app.database.pool import connect
+from app.modules.applications import repository as applications
 from app.modules.nodes.access import parse_node
 from app.modules.updates import repository
 from app.modules.updates.schemas import VERSION, Request
@@ -92,6 +93,8 @@ def create(node: UUID, data: Request, account):
         device = repository.lock_device(db, account["project_id"], node)
         if not device:
             raise ServiceError(404, "Обновление недоступно для этого сервера")
+        if applications.current(db, node):
+            raise ServiceError(409, "Сервер занят установкой приложения")
         if repository.active_job(db, node):
             raise ServiceError(409, "Для сервера уже запущено обновление")
         current = device[data.component]

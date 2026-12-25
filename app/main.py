@@ -10,6 +10,7 @@ from app.core.errors import ServiceError
 from app.database.migrations import migrate
 from app.database.pool import connect, database
 from app.integrations.access import serve
+from app.modules.applications.router import router as applications_router
 from app.modules.auth.router import router as auth_router
 from app.modules.groups.router import router as groups_router
 from app.modules.incidents.router import router as incidents_router
@@ -74,3 +75,4 @@ app.include_router(incidents_router)
 app.include_router(rules_router)
 app.include_router(notifications_router)
 app.include_router(updates_router)
+app.include_router(applications_router)

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from threading import Event, Thread
 
 from app.database.pool import database
-from app.workers import events, notifications
+from app.workers import applications, events, notifications
 
 
 @contextmanager
@@ -13,7 +13,7 @@ def workers():
     stop = Event()
     threads = []
     try:
-        for module in (events, notifications):
+        for module in (events, notifications, applications):
             thread = Thread(target=module.run, args=(stop,), name=module.__name__, daemon=True)
             thread.start()
             threads.append(thread)
