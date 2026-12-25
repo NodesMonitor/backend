@@ -21,7 +21,7 @@ def deliver():
     except (InvalidTag, ValueError, OSError):
         error, delay = "Недоступен ключ уведомлений", 0
     else:
-        error, delay = send(token, item["chat_id"], item["message"])
+        error, delay = send(token, item["chat_id"], item["message"], item["message_thread_id"])
 
     attempts = item["attempts"] + 1
     state = "sent"

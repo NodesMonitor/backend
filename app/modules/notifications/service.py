@@ -41,13 +41,19 @@ def enqueue(db, event, node):
 def settings(account):
     with connect() as db:
         channel = repository.settings(db, account["project_id"])
-        return channel or {"enabled": False, "chat_id": ""}
+        return channel or {"enabled": False, "chat_id": "", "message_thread_id": None}
 
 
 def configure(data: Channel, account):
     project = account["project_id"]
     with connect() as db:
         current = repository.lock_channel(db, project)
+        same_chat = current is not None and current["chat_id"] == data.chat_id
+        thread = data.message_thread_id
+        # Older clients omit the field. Only an explicit null clears an existing topic.
+        if same_chat and "message_thread_id" not in data.model_fields_set:
+            thread = current["message_thread_id"]
+        result = {"enabled": data.enabled, "chat_id": data.chat_id, "message_thread_id": thread}
         value = data.token.get_secret_value() if data.token else ""
         if value:
             if not re.fullmatch(r"[1-9][0-9]{4,19}:[A-Za-z0-9_-]{30,100}", value):
@@ -56,15 +62,15 @@ def configure(data: Channel, account):
                 secret = encrypt(project, value)
             except (ValueError, OSError):
                 raise ServiceError(503, "Недоступен ключ уведомлений") from None
-        elif not current or current["chat_id"] != data.chat_id:
+        elif not same_chat:
             raise ServiceError(422, "Для нового чата введите токен бота")
-        elif current["enabled"] == data.enabled:
-            return {"enabled": data.enabled, "chat_id": data.chat_id}
+        elif current["enabled"] == data.enabled and current["message_thread_id"] == thread:
+            return result
         else:
             secret = current["secret"]
-        repository.save_channel(db, project, data.chat_id, secret, data.enabled)
+        repository.save_channel(db, project, data.chat_id, thread, secret, data.enabled)
         repository.cancel(db, project)
-    return {"enabled": data.enabled, "chat_id": data.chat_id}
+    return result
 
 
 def remove(account):

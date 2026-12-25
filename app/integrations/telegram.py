@@ -2,15 +2,18 @@ import http.client
 import json
 
 
-def send(token, chat, message):
+def send(token, chat, message, thread=None):
     # No redirect following, URL logging, HTTP debug output or raw API errors.
     client = http.client.HTTPSConnection("api.telegram.org", timeout=6)
     try:
-        body = json.dumps(
-            {"chat_id": chat, "text": message, "link_preview_options": {"is_disabled": True}}
-        )
+        payload = {"chat_id": chat, "text": message, "link_preview_options": {"is_disabled": True}}
+        if thread is not None:
+            payload["message_thread_id"] = thread
         client.request(
-            "POST", f"/bot{token}/sendMessage", body, {"Content-Type": "application/json"}
+            "POST",
+            f"/bot{token}/sendMessage",
+            json.dumps(payload),
+            {"Content-Type": "application/json"},
         )
         response = client.getresponse()
         if response.status >= 500:
@@ -20,6 +23,8 @@ def send(token, chat, message):
             return None, 0
         if response.status == 429:
             return "Лимит Telegram", max(1, int(data.get("parameters", {}).get("retry_after", 30)))
+        if thread is not None and response.status == 400:
+            return "Проверьте ID чата, ID топика и доступ бота к теме", 0
         return "Проверьте токен, ID чата и права бота", 0
     except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError):
         return "Ошибка соединения с Telegram", 1

@@ -12,7 +12,7 @@ def enqueue(db, event_id, action, message, project):
 def settings(db, project):
     return db.execute(
         """
-        SELECT enabled,chat_id FROM telegram_channels WHERE project_id=%s
+        SELECT enabled,chat_id,message_thread_id FROM telegram_channels WHERE project_id=%s
         """,
         (project,),
     ).fetchone()
@@ -27,15 +27,15 @@ def lock_channel(db, project):
     ).fetchone()
 
 
-def save_channel(db, project, chat, secret, enabled):
+def save_channel(db, project, chat, thread, secret, enabled):
     db.execute(
         """
-        INSERT INTO telegram_channels(project_id,chat_id,secret,enabled)
-        VALUES (%s,%s,%s,%s) ON CONFLICT(project_id) DO UPDATE SET
+        INSERT INTO telegram_channels(project_id,chat_id,message_thread_id,secret,enabled)
+        VALUES (%s,%s,%s,%s,%s) ON CONFLICT(project_id) DO UPDATE SET
         chat_id=excluded.chat_id,secret=excluded.secret,enabled=excluded.enabled,
-        revision=excluded.revision
+        message_thread_id=excluded.message_thread_id,revision=excluded.revision
         """,
-        (project, chat, secret, enabled),
+        (project, chat, thread, secret, enabled),
     )
 
 
@@ -89,7 +89,7 @@ def claim_delivery(db):
     # row becomes eligible again. next_at also fences a late completion.
     return db.execute("""
         WITH candidate AS (
-            SELECT d.id,c.chat_id,c.secret
+            SELECT d.id,c.chat_id,c.message_thread_id,c.secret
             FROM deliveries d JOIN telegram_channels c USING(project_id,revision)
             WHERE d.state='pending' AND d.next_at<=now() AND c.enabled AND NOT EXISTS (
                 SELECT 1 FROM deliveries p WHERE p.project_id=d.project_id
@@ -98,7 +98,7 @@ def claim_delivery(db):
         )
         UPDATE deliveries d SET next_at=clock_timestamp()+interval '60 seconds'
         FROM candidate c WHERE d.id=c.id
-        RETURNING d.id,d.project_id,d.attempts,d.message,d.next_at,c.chat_id,c.secret
+        RETURNING d.id,d.project_id,d.attempts,d.message,d.next_at,c.chat_id,c.message_thread_id,c.secret
     """).fetchone()
 
 
