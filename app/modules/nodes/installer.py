@@ -8,7 +8,7 @@ from shlex import quote
 SCRIPT = Path("/install/agent.sh")
 
 
-def commands(endpoint, token, *, rotate=False, remove=None):
+def commands(endpoint, token, *, rotate=False, remove=None, upgrade=False):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}:[0-9]{1,5}", endpoint):
         return {}
     if not 1 <= int(endpoint.rsplit(":", 1)[1]) <= 65535:
@@ -22,6 +22,8 @@ def commands(endpoint, token, *, rotate=False, remove=None):
     action = ""
     if rotate or remove:
         action = "--rotate" if rotate else "--remove"
+        if upgrade:
+            action = "--upgrade-apps"
         if action.encode() not in data:
             return {}
         if remove:

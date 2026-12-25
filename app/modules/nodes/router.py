@@ -68,4 +68,9 @@ def cancel_rotation(node: UUID, account=Depends(user)):
 
 @router.post("/{node}/uninstall")
 def uninstall(node: UUID, account=Depends(user)):
-    return service.uninstall(node, account)
+    return service.maintenance(node, account)
+
+
+@router.post("/{node}/upgrade-apps")
+def upgrade_apps(node: UUID, account=Depends(user)):
+    return service.maintenance(node, account, upgrade=True)
