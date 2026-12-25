@@ -71,6 +71,21 @@ def _exchange(db, node, req):
             if result.rolled_back and installed != job["previous"]:
                 return empty
             repository.finish(db, stage, result.reason, result.rolled_back, installed, job["id"])
+            if (
+                stage == "succeeded"
+                and job["follow_agent"]
+                and newer(job["version"], req.agent_version)
+            ):
+                next_job = repository.create_job(
+                    db, node, "agent", job["version"], req.agent_version, job["initiator"]
+                )
+                repository.mark_delivered(db, next_job["id"])
+                return UpdateJob(
+                    id=str(next_job["id"]),
+                    node_id=str(node),
+                    component="agent",
+                    version=job["version"],
+                )
             return empty
         if stage in STAGES and STAGES.index(stage) > STAGES.index(job["stage"]):
             repository.advance(db, stage, job["id"])
@@ -85,7 +100,10 @@ def list_updates(account):
         devices = repository.devices(db, project)
         jobs = repository.jobs(db, project)
         audit = repository.audit(db, project)
-    return dict(devices=devices, jobs=jobs, audit=audit, releases=releases())
+    packages = releases()
+    for device in devices:
+        device["target"] = target(device, packages)
+    return dict(devices=devices, jobs=jobs, audit=audit, releases=packages)
 
 
 def create(node: UUID, data: Request, account):
@@ -107,3 +125,55 @@ def create(node: UUID, data: Request, account):
         return repository.create_job(
             db, node, data.component, data.version, current, account["login"]
         )
+
+
+def parts(version):
+    return tuple(map(int, version.split(".")))
+
+
+def newer(version, current):
+    return parts(version)[0] == parts(current)[0] and parts(version) > parts(current)
+
+
+def target(device, packages):
+    # A partial upgrade can resume after a failed Agent without reinstalling Helper.
+    available = {(p["component"], p["version"]) for p in packages if p["arch"] == device["arch"]}
+    options = [
+        v
+        for component, v in available
+        if component == "helper"
+        and ("agent", v) in available
+        and all(v == device[c] or newer(v, device[c]) for c in ("helper", "agent"))
+        and not v == device["agent"] == device["helper"]
+    ]
+    return max(options, key=parts, default=None)
+
+
+def batch(data, account):
+    targets = {item.node_id: item.version for item in data.targets}
+    if len(targets) != len(data.targets):
+        raise ServiceError(422, "Сервер указан дважды")
+    packages = releases()
+    created = []
+    with connect() as db:
+        # Atomic scheduling with a consistent lock order across overlapping batches.
+        for node, version in sorted(targets.items()):
+            device = repository.lock_device(db, account["project_id"], node)
+            if not device:
+                raise ServiceError(404, "Нет свежего сигнала от выбранного сервера")
+            if applications.current(db, node) or repository.active_job(db, node):
+                raise ServiceError(409, "Сервер уже выполняет задание")
+            if version != target(device, packages):
+                raise ServiceError(409, "Доступные версии изменились. Обновите список серверов")
+            component = "helper" if device["helper"] != version else "agent"
+            job = repository.create_job(
+                db,
+                node,
+                component,
+                version,
+                device[component],
+                account["login"],
+                follow_agent=component == "helper" and device["agent"] != version,
+            )
+            created.append(job["id"])
+    return {"jobs": created}

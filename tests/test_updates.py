@@ -51,3 +51,67 @@ def test_updates(accounts, tmp_path, monkeypatch):
     assert a.post(url, json=data).status_code == 422
     assert a.post(f"/api/nodes/{node}/revoke").is_success
     assert exchange() is None
+
+
+def test_bundle_and_batch(accounts, tmp_path, monkeypatch):
+    from app.modules.updates import service
+    from backend.v1.access_pb2 import UpdateRequest
+    from common.v1.update_pb2 import UpdateResult
+
+    monkeypatch.setattr(service, "ROOT", tmp_path)
+    for component in ("agent", "helper"):
+        for version in ("0.5.1", "0.10.0", "1.0.0"):
+            (tmp_path / f"{component}-{version}-amd64.nmu").touch()
+    (tmp_path / "agent-0.11.0-amd64.nmu").touch()
+    a, b = accounts
+
+    def connect(client, name):
+        node, token = client.post("/api/nodes", json={"name": name}).json()["token"].split(".")
+        req = UpdateRequest(
+            credential=redeem(node, token),
+            arch="amd64",
+            agent_version="0.5.0",
+            helper_version="0.5.0",
+        )
+        assert not service.exchange(req).id
+        return req, dict(node_id=node, version="0.10.0")
+
+    first, one = connect(a, "one")
+    second, two = connect(a, "two")
+    _, other = connect(b, "other")
+
+    def submit(*targets):
+        return a.post("/api/updates/batch", json={"targets": list(targets)})
+
+    assert submit(one, one).status_code == 422
+    assert submit(dict(one, version="0.11.0")).status_code == 409
+    assert submit(one, other).status_code == 404
+    assert a.get("/api/updates").json()["jobs"] == []
+    assert submit(one, two).status_code == 201
+    assert submit(one).status_code == 409
+    helper = service.exchange(first)
+    assert helper.component == "helper"
+    first.result.CopyFrom(UpdateResult(id=helper.id, stage="succeeded"))
+    assert not service.exchange(first).id
+    first.helper_version = helper.version
+    agent = service.exchange(first)
+    assert agent.component == "agent" and agent.version == "0.10.0"
+    assert service.exchange(first) == agent
+    bad = service.exchange(second)
+    second.result.CopyFrom(
+        UpdateResult(id=bad.id, stage="failed", rolled_back=True, reason="timeout")
+    )
+    assert not service.exchange(second).id
+    assert not service.exchange(second).id
+    first.result.CopyFrom(
+        UpdateResult(id=agent.id, stage="failed", rolled_back=True, reason="apply")
+    )
+    assert not service.exchange(first).id
+    assert submit(one).is_success
+    retry = service.exchange(first)
+    assert retry.component == "agent" and retry.id != agent.id
+    first.agent_version = retry.version
+    first.result.CopyFrom(UpdateResult(id=retry.id, stage="succeeded"))
+    assert not service.exchange(first).id
+    assert submit(one).status_code == 409
+    assert len(a.get("/api/updates").json()["jobs"]) == 4

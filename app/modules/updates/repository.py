@@ -93,11 +93,11 @@ def active_job(db, node):
     ).fetchone()
 
 
-def create_job(db, node, component, version, current, login):
+def create_job(db, node, component, version, current, login, *, follow_agent=False):
     return db.execute(
         """
-        INSERT INTO update_jobs(node_id,component,version,previous,initiator)
-        VALUES (%s,%s,%s,%s,%s) RETURNING *
+        INSERT INTO update_jobs(node_id,component,version,previous,initiator,follow_agent)
+        VALUES (%s,%s,%s,%s,%s,%s) RETURNING *
         """,
-        (node, component, version, current, login),
+        (node, component, version, current, login, follow_agent),
     ).fetchone()
