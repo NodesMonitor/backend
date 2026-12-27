@@ -17,7 +17,7 @@ from app.modules.updates import repository as updates
 from common.v1.update_pb2 import ApplicationJob
 
 from . import repository as repo
-from .schemas import Confirmation, HostProfile, Install, Plan, Settings
+from .schemas import AccessProfile, HostConfirmation, HostProfile, Plan, Settings, WebsiteProfile
 
 KEY = Path("/run/secrets/applications")
 LEGACY = "remnanode-v1"
@@ -93,19 +93,37 @@ def validate_retry(device, previous):
         raise ServiceError(409, "Это задание нельзя повторить. Проверьте состояние ноды")
 
 
-def host_job(db, node, device, job, login, data):
+def cloudflare_token(db, project, supplied):
+    if supplied:
+        return token(supplied)
+    defaults = repo.defaults(db, project)
+    if not defaults or not defaults["cloudflare"]:
+        raise ServiceError(422, "Введите токен Cloudflare")
+    return reveal(project, defaults["cloudflare"])
+
+
+def host_job(db, node, device, job, account, data):
+    login = account["login"]
     if device["package_id"] != PACKAGE:
         raise ServiceError(409, "Для настройки хоста обновите Helper до 0.5.3")
     if not device["installed"] or device["retry_id"]:
         raise ServiceError(409, "Сначала завершите установку Remnawave Node")
-    if isinstance(data, HostProfile):
-        repo.create(db, job, node, login, "host_check", {"host": data.model_dump()}, None)
+    if not isinstance(data, HostConfirmation):
+        key = {HostProfile: "host", AccessProfile: "access", WebsiteProfile: "website"}[type(data)]
+        repo.create(db, job, node, login, "host_check", {key: data.model_dump()}, None)
         return
     check = repo.checked(db, node, data.check_id, "host_check")
     if not check:
         raise ServiceError(409, "Повторите проверку настроек сервера")
     plan = dict(check["settings"], check_id=str(data.check_id))
-    repo.create(db, job, node, login, "host_apply", plan, None)
+    protected = None
+    if plan.get("website", {}).get("cloudflare"):
+        protected = protect(
+            job, dict(token=cloudflare_token(db, account["project_id"], data.token))
+        )
+    elif data.token is not None:
+        raise ServiceError(422, "Для этой операции токен не требуется")
+    repo.create(db, job, node, login, "host_apply", plan, protected)
 
 
 def submit(node, data, account):
@@ -121,8 +139,8 @@ def submit(node, data, account):
             raise ServiceError(409, "Обновите Helper до 0.5.2 в разделе «Агенты»")
         if updates.active_job(db, node) or repo.current(db, node):
             raise ServiceError(409, "Нода уже установлена или сервер занят")
-        if isinstance(data, (HostProfile, Confirmation)) and not isinstance(data, Install):
-            host_job(db, node, device, job, account["login"], data)
+        if isinstance(data, (HostProfile, AccessProfile, WebsiteProfile, HostConfirmation)):
+            host_job(db, node, device, job, account, data)
         elif isinstance(data, Plan):
             validate_retry(device, data.retry_of)
             repo.create(
@@ -141,13 +159,7 @@ def submit(node, data, account):
                 raise ServiceError(422, "Проверьте SECRET_KEY")
             cf = ""
             if plan["settings"]["cloudflare"]:
-                if data.token:
-                    cf = token(data.token)
-                else:
-                    defaults = repo.defaults(db, project)
-                    if not defaults or not defaults["cloudflare"]:
-                        raise ServiceError(422, "Введите токен Cloudflare")
-                    cf = reveal(project, defaults["cloudflare"])
+                cf = cloudflare_token(db, project, data.token)
             plan.update({key: check["progress"][key] for key in ("firewall", "ssh_ports")})
             repo.create(
                 db,
@@ -163,7 +175,7 @@ def submit(node, data, account):
 
 def command(job, operation, package=PACKAGE):
     fields = {}
-    if operation == "install":
+    if operation in ("install", "host_apply") and job["protected"]:
         fields = reveal(job["id"], job["protected"])
     body = json.dumps(
         dict(

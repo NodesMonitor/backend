@@ -144,6 +144,24 @@ def test_install(accounts, tmp_path, monkeypatch):
     assert json.loads(ack.specification)["operation"] == "confirm"
     exchange(job_id=applied, stage="succeeded", installed=True)
     assert a.post(apply, json=confirmation).status_code == 409
+    for bad in (
+        {"api_port": 22},
+        {"panel_ip": "127.0.0.1"},
+        {"site": True},
+        {"site": False, "cloudflare": True},
+    ):
+        assert a.post(preview, json=bad).status_code == 422
+    website = dict(site=True, domain="node.example.org", email="test@example.org", cloudflare=True)
+    for option, name in (({"api_port": 3333}, "access"), (website, "website")):
+        review = a.post(preview, json=option).json()["id"]
+        checked = json.loads(exchange(installed=True).specification)
+        assert name in checked["plan"] and "token" not in checked
+        exchange(job_id=review, stage="ready", installed=True, firewall="preserve", ssh_ports=[22])
+        applied = a.post(apply, json=dict(check_id=review, confirmed=True)).json()["id"]
+        target = json.loads(exchange(installed=True).specification)
+        assert target.get("token") == (cf if name == "website" else None)
+        assert cf not in a.get(api).text
+        exchange(job_id=applied, stage="succeeded", installed=True)
     with connect() as db:
         assert not db.execute(
             "select protected from application_jobs where id=%s", (job,)

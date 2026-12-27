@@ -13,6 +13,27 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+def validate_address(value):
+    ip = ipaddress.IPv4Address(value)
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved or int(ip) < 2**24:
+        raise ValueError("Invalid address")
+
+
+def validate_website(self):
+    if self.email and not re.fullmatch(
+        r"[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}", self.email
+    ):
+        raise ValueError("Invalid contact")
+    if self.site and (not self.email):
+        raise ValueError("Site requires contact")
+    if self.acme == "dns-01" and not self.cloudflare:
+        raise ValueError("DNS-01 requires Cloudflare")
+    if not self.site and self.acme != "auto":
+        raise ValueError("Certificate requires site")
+    if self.cloudflare and not self.site:
+        raise ValueError("Cloudflare requires site")
+
+
 class Settings(Input):
     panel_ip: str
     api_port: Port = 2222
@@ -29,27 +50,10 @@ class Settings(Input):
 
     @model_validator(mode="after")
     def check(self):
-        ip = ipaddress.IPv4Address(self.panel_ip)
-        if (
-            ip.is_loopback
-            or ip.is_unspecified
-            or ip.is_multicast
-            or ip.is_reserved
-            or int(ip) < 2**24
-        ):
-            raise ValueError("Invalid address")
-        if self.email and not re.fullmatch(
-            r"[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}", self.email
-        ):
-            raise ValueError("Invalid contact")
-        if self.site and (not self.email or not self.http or 443 not in self.tcp):
-            raise ValueError("Site requires HTTP, HTTPS and contact")
-        if self.acme == "dns-01" and not self.cloudflare:
-            raise ValueError("DNS-01 requires Cloudflare")
-        if not self.site and self.acme != "auto":
-            raise ValueError("Certificate requires site")
-        if self.cloudflare and not self.site:
-            raise ValueError("Cloudflare requires site")
+        validate_address(self.panel_ip)
+        validate_website(self)
+        if self.site and (not self.http or 443 not in self.tcp):
+            raise ValueError("Site requires HTTP and HTTPS")
         tcp = self.tcp + [self.api_port] + ([80] if self.http else [])
         if self.site:
             tcp.append(8443 if self.transport == "reality" else 8080)
@@ -92,6 +96,41 @@ class Confirmation(Input):
 class Install(Confirmation):
     secret: SecretStr
     token: SecretStr | None = None
+
+
+class HostConfirmation(Confirmation):
+    token: SecretStr | None = None
+
+
+class AccessProfile(Input):
+    panel_ip: str | None = None
+    api_port: Port | None = None
+
+    @model_validator(mode="after")
+    def validate_access(self):
+        if self.panel_ip is not None:
+            validate_address(self.panel_ip)
+        if not self.panel_ip and self.api_port is None:
+            raise ValueError("Choose address or port")
+        if self.api_port is not None and self.api_port < 1024:
+            raise ValueError("Choose an unprivileged API port")
+        return self
+
+
+class WebsiteProfile(Input):
+    site: bool
+    domain: str = Field(default="", max_length=253)
+    transport: Literal["reality", "tls"] = "reality"
+    email: str = Field(default="", max_length=200)
+    cloudflare: bool = False
+    acme: Literal["auto", "dns-01", "http-01"] = "auto"
+
+    @model_validator(mode="after")
+    def validate_site(self):
+        validate_website(self)
+        if (self.site and not Domain.fullmatch(self.domain)) or (not self.site and self.domain):
+            raise ValueError("Invalid domain")
+        return self
 
 
 class HostProfile(Input):
