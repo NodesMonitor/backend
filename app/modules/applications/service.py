@@ -17,15 +17,20 @@ from app.modules.updates import repository as updates
 from common.v1.update_pb2 import ApplicationJob
 
 from . import repository as repo
-from .schemas import Plan, Settings
+from .schemas import Confirmation, HostProfile, Install, Plan, Settings
 
 KEY = Path("/run/secrets/applications")
 LEGACY = "remnanode-v1"
-PACKAGE = "remnanode-v2"
+V2 = "remnanode-v2"
+PACKAGE = "remnanode-v3"
 STEPS = "checking dependencies download backup configuration firewall site dns website certificate linking starting verifying rollback".split()
 ERRORS = set(
     "unsupported occupied installed ssh firewall changed storage download dependencies configuration site starting verifying timeout interrupted rollback_failed invalid busy site_packages public_ip cf_access cf_record dns_mismatch dns_ipv6 site_files nginx http_timeout http_challenge dns_challenge cf_plugin acme_limit acme_contact certificate cert_mount renewal retry_conflict retry_busy".split()
 )
+
+
+STEPS.extend("tuning clock logs docker host_rules".split())
+ERRORS.update("tuning clock logs docker host_rules ipv6 missing_profile conflict checking".split())
 
 
 def signer():
@@ -88,6 +93,21 @@ def validate_retry(device, previous):
         raise ServiceError(409, "Это задание нельзя повторить. Проверьте состояние ноды")
 
 
+def host_job(db, node, device, job, login, data):
+    if device["package_id"] != PACKAGE:
+        raise ServiceError(409, "Для настройки хоста обновите Helper до 0.5.3")
+    if not device["installed"] or device["retry_id"]:
+        raise ServiceError(409, "Сначала завершите установку Remnawave Node")
+    if isinstance(data, HostProfile):
+        repo.create(db, job, node, login, "host_check", {"host": data.model_dump()}, None)
+        return
+    check = repo.checked(db, node, data.check_id, "host_check")
+    if not check:
+        raise ServiceError(409, "Повторите проверку настроек сервера")
+    plan = dict(check["settings"], check_id=str(data.check_id))
+    repo.create(db, job, node, login, "host_apply", plan, None)
+
+
 def submit(node, data, account):
     if not KEY.is_file():
         raise ServiceError(409, "Не настроена подпись заданий")
@@ -97,11 +117,13 @@ def submit(node, data, account):
         device = repo.lock_device(db, node, project)
         if not device:
             raise ServiceError(404, "Нет связи с совместимым агентом")
-        if device["package_id"] != PACKAGE:
+        if device["package_id"] not in (PACKAGE, V2):
             raise ServiceError(409, "Обновите Helper до 0.5.2 в разделе «Агенты»")
         if updates.active_job(db, node) or repo.current(db, node):
             raise ServiceError(409, "Нода уже установлена или сервер занят")
-        if isinstance(data, Plan):
+        if isinstance(data, (HostProfile, Confirmation)) and not isinstance(data, Install):
+            host_job(db, node, device, job, account["login"], data)
+        elif isinstance(data, Plan):
             validate_retry(device, data.retry_of)
             repo.create(
                 db, job, node, account["login"], "check", data.model_dump(mode="json"), None
@@ -167,18 +189,21 @@ def exchange(req):
             db, node, digest(req.credential.key)
         ):
             return None
-        if r.package_id not in (PACKAGE, LEGACY) or not KEY.is_file():
+        if r.package_id not in (PACKAGE, V2, LEGACY) or not KEY.is_file():
             return empty
         repo.record(db, node, r.installed, r.package_id)
         job = repo.current(db, node)
         if not job:
             return empty
         # Old helpers may only finish pre-upgrade plans. Never downgrade a DNS-01 job.
-        if r.package_id == LEGACY and "acme" in job["settings"]["settings"]:
+        host = job["operation"] in ("host_check", "host_apply")
+        if (host and r.package_id != PACKAGE) or (
+            r.package_id == LEGACY and "acme" in job["settings"].get("settings", {})
+        ):
             repo.progress(db, job["id"], "failed", "unsupported", {}, True)
             return empty
         pending = job["stage"] in ("queued", "delivered")
-        check = job["operation"] == "check"
+        check = job["operation"] in ("check", "host_check")
         if r.job_id == str(job["id"]) and job["stage"] != "queued":
             if r.stage not in STEPS + ["failed", "ready" if check else "succeeded"]:
                 return empty

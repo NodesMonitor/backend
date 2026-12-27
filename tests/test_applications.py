@@ -110,6 +110,40 @@ def test_install(accounts, tmp_path, monkeypatch):
     assert secret not in response.text and cf not in response.text
     assert response.json()["jobs"][0]["stage"] == "succeeded"
     assert not b.get(api).json()["jobs"]
+    profile = {"groups": ["transport", "logs"]}
+    preview = url + "host/check"
+    apply = url + "host/apply"
+    assert b.post(preview, json=profile).status_code == 404
+    assert a.post(preview, json={"groups": ["shell"]}).status_code == 422
+    assert a.post(preview, json={**profile, "ipv6_ports": True}).status_code == 422
+    assert a.post(preview, json={"groups": [], "tcp": [0]}).status_code == 422
+    assert a.post(preview, json={**profile, "secret": "ignored"}).status_code == 422
+    service.exchange(
+        ApplicationRequest(
+            credential=cred,
+            report=ApplicationReport(node_id=node, package_id=service.V2, installed=True),
+        )
+    )
+    assert a.post(preview, json=profile).status_code == 409
+    exchange(installed=True)
+    review = a.post(preview, json=profile).json()["id"]
+    assert a.post(preview, json=profile).status_code == 409
+    assert json.loads(exchange(installed=True).specification)["operation"] == "host_check"
+    exchange(job_id=review, stage="ready", installed=True, firewall="preserve", ssh_ports=[22])
+    confirmation = {"check_id": review, "confirmed": True}
+    assert a.post(apply, json=dict(confirmation, confirmed=False)).status_code == 422
+    assert a.post(apply, json=dict(confirmation, check_id=check)).status_code == 409
+    assert b.post(apply, json=confirmation).status_code == 404
+    applied = a.post(apply, json=confirmation).json()["id"]
+    cmd = exchange(installed=True)
+    key.public_key().verify(cmd.signature, cmd.specification)
+    body = json.loads(cmd.specification)
+    assert body["operation"] == "host_apply" and body["plan"]["check_id"] == review
+    assert body["plan"]["host"]["groups"] == profile["groups"] and "secret" not in body
+    ack = exchange(job_id=applied, stage="firewall", installed=True)
+    assert json.loads(ack.specification)["operation"] == "confirm"
+    exchange(job_id=applied, stage="succeeded", installed=True)
+    assert a.post(apply, json=confirmation).status_code == 409
     with connect() as db:
         assert not db.execute(
             "select protected from application_jobs where id=%s", (job,)

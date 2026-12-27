@@ -11,7 +11,7 @@ from app.core.errors import ServiceError
 from app.modules.auth.router import user
 
 from . import service
-from .schemas import Defaults, Install, Plan
+from .schemas import Confirmation, Defaults, HostProfile, Install, Plan
 
 router = APIRouter(prefix="/api/applications")
 
@@ -33,6 +33,16 @@ def check(node: UUID, data: Plan, account=Depends(user)):
 
 @router.post("/{node}/install", status_code=201)
 def install(node: UUID, data: Install, account=Depends(user)):
+    return service.submit(node, data, account)
+
+
+@router.post("/{node}/host/check", status_code=201)
+def host_check(node: UUID, data: HostProfile, account=Depends(user)):
+    return service.submit(node, data, account)
+
+
+@router.post("/{node}/host/apply", status_code=201)
+def host_apply(node: UUID, data: Confirmation, account=Depends(user)):
     return service.submit(node, data, account)
 
 

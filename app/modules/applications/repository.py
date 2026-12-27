@@ -66,13 +66,13 @@ def current(db, node):
     ).fetchone()
 
 
-def checked(db, node, job):
+def checked(db, node, job, operation="check"):
     return db.execute(
         """SELECT settings,progress FROM application_jobs WHERE id=%s AND node_id=%s
-    AND operation='check' AND stage='ready' AND finished_at>now()-interval '10 minutes'
+    AND operation=%s AND stage='ready' AND finished_at>now()-interval '10 minutes'
     AND NOT EXISTS (SELECT 1 FROM application_jobs j WHERE j.node_id=%s AND j.created_at>application_jobs.created_at)
     """,
-        (job, node, node),
+        (job, node, operation, node),
     ).fetchone()
 
 

@@ -78,7 +78,7 @@ class Plan(Input):
         return self
 
 
-class Install(Input):
+class Confirmation(Input):
     check_id: UUID = Field(strict=False)
     confirmed: bool
 
@@ -88,5 +88,40 @@ class Install(Input):
             raise ValueError("Confirmation required")
         return self
 
+
+class Install(Confirmation):
     secret: SecretStr
     token: SecretStr | None = None
+
+
+class HostProfile(Input):
+    groups: list[
+        Literal[
+            "transport",
+            "buffers",
+            "conntrack",
+            "routing",
+            "limits",
+            "kernel",
+            "apparmor",
+            "clock",
+            "docker",
+            "logs",
+            "ufw",
+        ]
+    ] = Field(max_length=11)
+    ipv6: Literal["keep", "enable", "disable"] = "keep"
+    ipv6_ports: bool = False
+    tcp: list[Port] = Field(default=[80, 443], max_length=32)
+    udp: list[Port] = Field(default=[], max_length=32)
+
+    @model_validator(mode="after")
+    def validate_profile(self):
+        if not self.groups and self.ipv6 == "keep":
+            raise ValueError("Empty profile")
+        if self.ipv6_ports and ("ufw" not in self.groups or self.ipv6 == "disable"):
+            raise ValueError("IPv6 ports require UFW and IPv6")
+        for values in (self.groups, self.tcp, self.udp):
+            if len(values) != len(set(values)):
+                raise ValueError("Duplicate option")
+        return self
