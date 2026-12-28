@@ -13,6 +13,8 @@ from app.modules.auth.router import user
 from . import service
 from .schemas import (
     AccessProfile,
+    BlocklistCheck,
+    BlocklistRemoval,
     Defaults,
     HostConfirmation,
     HostProfile,
@@ -53,6 +55,16 @@ def host_check(
 
 @router.post("/{node}/host/apply", status_code=201)
 def host_apply(node: UUID, data: HostConfirmation, account=Depends(user)):
+    return service.submit(node, data, account)
+
+
+@router.post("/{node}/blocklist/check", status_code=201)
+def blocklist_check(node: UUID, data: BlocklistCheck, account=Depends(user)):
+    return service.submit(node, data, account)
+
+
+@router.post("/{node}/blocklist/remove", status_code=201)
+def blocklist_remove(node: UUID, data: BlocklistRemoval, account=Depends(user)):
     return service.submit(node, data, account)
 
 

@@ -10,6 +10,62 @@ from backend.v1.access_pb2 import ApplicationRequest
 from common.v1.update_pb2 import ApplicationReport
 
 
+def test_legacy_blocklist(accounts, tmp_path, monkeypatch):
+    key = Ed25519PrivateKey.generate()
+    path = tmp_path / "signer"
+    path.write_bytes(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    monkeypatch.setattr(service, "KEY", path)
+    a, b = accounts
+    node, token = a.post("/api/nodes", json={"name": "Legacy"}).json()["token"].split(".")
+    cred = access.redeem(node, token)
+    url = f"/api/applications/{node}/"
+    check, remove = url + "blocklist/check", url + "blocklist/remove"
+
+    def exchange(pkg=service.PACKAGE, **fields):
+        return service.exchange(
+            ApplicationRequest(
+                credential=cred,
+                report=ApplicationReport(node_id=node, package_id=pkg, installed=True, **fields),
+            )
+        )
+
+    exchange(service.V3)
+    assert a.post(check, json={}).status_code == 409
+    assert a.post(url + "host/check", json={"groups": ["logs"]}).status_code == 201
+    legacy = json.loads(exchange(service.V3).specification)
+    assert legacy["package_id"] == service.V3
+    exchange(service.V3, job_id=legacy["id"], stage="ready", firewall="preserve", ssh_ports=[22])
+    exchange()
+    assert a.post(remove, json=dict(check_id=legacy["id"], confirmed=True)).status_code == 409
+    assert b.post(check, json={}).status_code == 404
+    assert a.post(check, json={"table": "other"}).status_code == 422
+    for part in ("blocklist_empty", "blocklist_table"):
+        review = a.post(check, json={}).json()["id"]
+        assert json.loads(exchange().specification)["plan"] == {"blocklist": True}
+        exchange(
+            job_id=review, stage="ready", firewall="preserve", ssh_ports=[22], completed=[part]
+        )
+        body = dict(check_id=review, confirmed=True)
+        assert a.post(url + "host/apply", json=body).status_code == 409
+        assert a.post(remove, json=dict(body, confirmed=False)).status_code == 422
+        assert b.post(remove, json=body).status_code == 404
+        response = a.post(remove, json=body)
+        if part == "blocklist_empty":
+            assert response.status_code == 409
+            continue
+        assert response.status_code == 201
+        job = exchange()
+        key.public_key().verify(job.signature, job.specification)
+        assert json.loads(job.specification)["plan"] == {"blocklist": True, "check_id": review}
+        done = response.json()["id"]
+        assert (
+            json.loads(exchange(job_id=done, stage="firewall").specification)["operation"]
+            == "confirm"
+        )
+        exchange(job_id=done, stage="succeeded")
+        assert a.post(remove, json=body).status_code == 409
+
+
 def test_install(accounts, tmp_path, monkeypatch):
     key = Ed25519PrivateKey.generate()
     path = tmp_path / "signer"

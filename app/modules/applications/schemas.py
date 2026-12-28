@@ -102,6 +102,14 @@ class HostConfirmation(Confirmation):
     token: SecretStr | None = None
 
 
+class BlocklistCheck(Input):
+    """Only the fixed legacy Remnanode table is in scope."""
+
+
+class BlocklistRemoval(Confirmation):
+    """A distinct confirmation prevents applying other host plans."""
+
+
 class AccessProfile(Input):
     panel_ip: str | None = None
     api_port: Port | None = None

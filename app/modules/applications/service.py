@@ -17,12 +17,22 @@ from app.modules.updates import repository as updates
 from common.v1.update_pb2 import ApplicationJob
 
 from . import repository as repo
-from .schemas import AccessProfile, HostConfirmation, HostProfile, Plan, Settings, WebsiteProfile
+from .schemas import (
+    AccessProfile,
+    BlocklistCheck,
+    BlocklistRemoval,
+    HostConfirmation,
+    HostProfile,
+    Plan,
+    Settings,
+    WebsiteProfile,
+)
 
 KEY = Path("/run/secrets/applications")
 LEGACY = "remnanode-v1"
 V2 = "remnanode-v2"
-PACKAGE = "remnanode-v3"
+V3 = "remnanode-v3"
+PACKAGE = "remnanode-v4"
 STEPS = "checking dependencies download backup configuration firewall site dns website certificate linking starting verifying rollback".split()
 ERRORS = set(
     "unsupported occupied installed ssh firewall changed storage download dependencies configuration site starting verifying timeout interrupted rollback_failed invalid busy site_packages public_ip cf_access cf_record dns_mismatch dns_ipv6 site_files nginx http_timeout http_challenge dns_challenge cf_plugin acme_limit acme_contact certificate cert_mount renewal retry_conflict retry_busy".split()
@@ -30,6 +40,9 @@ ERRORS = set(
 
 
 STEPS.extend("tuning clock logs docker host_rules".split())
+BLOCKLIST_PARTS = ("blocklist_table", "blocklist_units", "blocklist_files")
+STEPS.extend(["blocklist_remove", "blocklist_empty", *BLOCKLIST_PARTS])
+ERRORS.update(["blocklist_check", "blocklist_remove", "blocklist_backup"])
 ERRORS.update("tuning clock logs docker host_rules ipv6 missing_profile conflict checking".split())
 
 
@@ -104,17 +117,36 @@ def cloudflare_token(db, project, supplied):
 
 def host_job(db, node, device, job, account, data):
     login = account["login"]
-    if device["package_id"] != PACKAGE:
+    if device["package_id"] not in (V3, PACKAGE):
         raise ServiceError(409, "Для настройки хоста обновите Helper до 0.5.3")
     if not device["installed"] or device["retry_id"]:
         raise ServiceError(409, "Сначала завершите установку Remnawave Node")
-    if not isinstance(data, HostConfirmation):
+    if isinstance(data, (BlocklistCheck, BlocklistRemoval)) and device["package_id"] != PACKAGE:
+        raise ServiceError(409, "Для очистки списка обновите Helper до 0.5.4")
+    if isinstance(data, BlocklistCheck):
+        repo.create(db, job, node, login, "host_check", {"blocklist": True}, None)
+        return
+    if not isinstance(data, (HostConfirmation, BlocklistRemoval)):
         key = {HostProfile: "host", AccessProfile: "access", WebsiteProfile: "website"}[type(data)]
         repo.create(db, job, node, login, "host_check", {key: data.model_dump()}, None)
         return
     check = repo.checked(db, node, data.check_id, "host_check")
-    if not check:
+    if not check or bool(check["settings"].get("blocklist")) != isinstance(data, BlocklistRemoval):
         raise ServiceError(409, "Повторите проверку настроек сервера")
+    if isinstance(data, BlocklistRemoval):
+        found = set(check["progress"].get("completed", []))
+        if "blocklist_empty" in found or found.isdisjoint(BLOCKLIST_PARTS):
+            raise ServiceError(409, "Старый список блокировок не найден")
+        repo.create(
+            db,
+            job,
+            node,
+            login,
+            "host_apply",
+            {"blocklist": True, "check_id": str(data.check_id)},
+            None,
+        )
+        return
     plan = dict(check["settings"], check_id=str(data.check_id))
     protected = None
     if plan.get("website", {}).get("cloudflare"):
@@ -135,11 +167,21 @@ def submit(node, data, account):
         device = repo.lock_device(db, node, project)
         if not device:
             raise ServiceError(404, "Нет связи с совместимым агентом")
-        if device["package_id"] not in (PACKAGE, V2):
+        if device["package_id"] not in (PACKAGE, V3, V2):
             raise ServiceError(409, "Обновите Helper до 0.5.2 в разделе «Агенты»")
         if updates.active_job(db, node) or repo.current(db, node):
             raise ServiceError(409, "Нода уже установлена или сервер занят")
-        if isinstance(data, (HostProfile, AccessProfile, WebsiteProfile, HostConfirmation)):
+        if isinstance(
+            data,
+            (
+                HostProfile,
+                AccessProfile,
+                WebsiteProfile,
+                HostConfirmation,
+                BlocklistCheck,
+                BlocklistRemoval,
+            ),
+        ):
             host_job(db, node, device, job, account, data)
         elif isinstance(data, Plan):
             validate_retry(device, data.retry_of)
@@ -201,7 +243,7 @@ def exchange(req):
             db, node, digest(req.credential.key)
         ):
             return None
-        if r.package_id not in (PACKAGE, V2, LEGACY) or not KEY.is_file():
+        if r.package_id not in (PACKAGE, V3, V2, LEGACY) or not KEY.is_file():
             return empty
         repo.record(db, node, r.installed, r.package_id)
         job = repo.current(db, node)
@@ -209,8 +251,10 @@ def exchange(req):
             return empty
         # Old helpers may only finish pre-upgrade plans. Never downgrade a DNS-01 job.
         host = job["operation"] in ("host_check", "host_apply")
-        if (host and r.package_id != PACKAGE) or (
-            r.package_id == LEGACY and "acme" in job["settings"].get("settings", {})
+        if (
+            (job["settings"].get("blocklist") and r.package_id != PACKAGE)
+            or (host and r.package_id not in (V3, PACKAGE))
+            or (r.package_id == LEGACY and "acme" in job["settings"].get("settings", {}))
         ):
             repo.progress(db, job["id"], "failed", "unsupported", {}, True)
             return empty
