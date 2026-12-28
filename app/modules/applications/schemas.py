@@ -3,7 +3,7 @@ import re
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 Port = Annotated[int, Field(ge=1, le=65535, strict=True)]
 Domain = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
@@ -64,8 +64,20 @@ class Settings(Input):
 
 class Defaults(Input):
     settings: Settings
+    base_domain: str | None = None
     token: SecretStr | None = None
     clear_token: bool = False
+
+    @field_validator("base_domain")
+    @classmethod
+    def validate_base_domain(cls, value):
+        if value is None:
+            return None
+        name = value.strip().lower().removesuffix(".")
+        # Reserve a 15-character label and the separating dot.
+        if value.strip() and (len(name) > 237 or not Domain.fullmatch(name)):
+            raise ValueError("Invalid base domain")
+        return name
 
 
 class Plan(Input):

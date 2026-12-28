@@ -10,6 +10,28 @@ from backend.v1.access_pb2 import ApplicationRequest
 from common.v1.update_pb2 import ApplicationReport
 
 
+def test_project_domain(accounts):
+    a, b = accounts
+    api = "/api/applications"
+    values = {"settings": {"panel_ip": "192.0.2.15"}}
+    for domain in (
+        "localhost",
+        "https://example.com",
+        "*.example.org",
+        "a-.example.org",
+        ".",
+        "a." * 118 + "io",
+    ):
+        assert a.post(api + "/defaults", json=dict(values, base_domain=domain)).status_code == 422
+    assert a.post(api + "/defaults", json=dict(values, base_domain=" Us.Example.Org. ")).is_success
+    assert a.post(api + "/defaults", json=values).is_success
+    state = a.get(api).json()
+    assert state["base_domain"] == "us.example.org" and "base_domain" not in state["settings"]
+    assert b.get(api).json()["base_domain"] == ""
+    assert a.post(api + "/defaults", json=dict(values, base_domain="")).is_success
+    assert a.get(api).json()["base_domain"] == ""
+
+
 def test_legacy_blocklist(accounts, tmp_path, monkeypatch):
     key = Ed25519PrivateKey.generate()
     path = tmp_path / "signer"
@@ -165,6 +187,8 @@ def test_install(accounts, tmp_path, monkeypatch):
     response = a.get(api)
     assert secret not in response.text and cf not in response.text
     assert response.json()["jobs"][0]["stage"] == "succeeded"
+    current = response.json()["devices"][0]["website"]
+    assert current["domain"] == plan["domain"] and "panel_ip" not in current
     assert not b.get(api).json()["jobs"]
     profile = {"groups": ["transport", "logs"]}
     preview = url + "host/check"
@@ -207,17 +231,22 @@ def test_install(accounts, tmp_path, monkeypatch):
         {"site": False, "cloudflare": True},
     ):
         assert a.post(preview, json=bad).status_code == 422
-    website = dict(site=True, domain="node.example.org", email="test@example.org", cloudflare=True)
+    website = dict(
+        site=True, domain="maple482951.example.org", email="test@example.org", cloudflare=True
+    )
     for option, name in (({"api_port": 3333}, "access"), (website, "website")):
         review = a.post(preview, json=option).json()["id"]
         checked = json.loads(exchange(installed=True).specification)
         assert name in checked["plan"] and "token" not in checked
         exchange(job_id=review, stage="ready", installed=True, firewall="preserve", ssh_ports=[22])
+        assert a.get(api).json()["devices"][0]["website"] == current
         applied = a.post(apply, json=dict(check_id=review, confirmed=True)).json()["id"]
         target = json.loads(exchange(installed=True).specification)
         assert target.get("token") == (cf if name == "website" else None)
         assert cf not in a.get(api).text
         exchange(job_id=applied, stage="succeeded", installed=True)
+    assert a.get(api).json()["devices"][0]["website"]["domain"] == website["domain"]
+    assert not b.get(api).json()["devices"]
     with connect() as db:
         assert not db.execute(
             "select protected from application_jobs where id=%s", (job,)

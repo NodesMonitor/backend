@@ -3,16 +3,19 @@ from psycopg.types.json import Jsonb
 
 def defaults(db, project):
     return db.execute(
-        "SELECT settings,cloudflare FROM application_defaults WHERE project_id=%s", (project,)
+        "SELECT settings,cloudflare,base_domain FROM application_defaults WHERE project_id=%s",
+        (project,),
     ).fetchone()
 
 
-def save(db, project, settings, token, clear):
+def save(db, project, settings, token, clear, base_domain):
     db.execute(
-        """INSERT INTO application_defaults VALUES(%s,%s,%s)
+        """INSERT INTO application_defaults(project_id,settings,cloudflare,base_domain)
+    VALUES(%s,%s,%s,coalesce(%s,''))
     ON CONFLICT(project_id) DO UPDATE SET settings=excluded.settings,
+    base_domain=coalesce(%s,application_defaults.base_domain),
     cloudflare=CASE WHEN %s THEN NULL ELSE coalesce(excluded.cloudflare,application_defaults.cloudflare) END""",
-        (project, Jsonb(settings), token, clear),
+        (project, Jsonb(settings), token, base_domain, base_domain, clear),
     )
 
 
@@ -26,7 +29,16 @@ RETRY = """(SELECT CASE WHEN j.stage='failed' AND j.progress->'completed' ? 'rol
 
 def devices(db, project):
     return db.execute(
-        f"""SELECT d.*,CASE WHEN d.installed THEN {RETRY} END AS retry_id FROM application_devices d JOIN nodes n ON n.id=d.node_id
+        f"""SELECT d.*,CASE WHEN d.installed THEN {RETRY} END AS retry_id,
+    CASE WHEN d.installed THEN (
+      SELECT CASE WHEN j.operation='install' THEN
+        (j.settings->'settings') || jsonb_build_object('domain',j.settings->>'domain')
+        ELSE j.settings->'website' END
+      FROM application_jobs j WHERE j.node_id=d.node_id AND j.stage='succeeded'
+        AND (j.operation='install' OR (j.operation='host_apply' AND j.settings ? 'website'))
+      ORDER BY j.created_at DESC LIMIT 1
+    ) END AS website
+    FROM application_devices d JOIN nodes n ON n.id=d.node_id
     WHERE n.project_id=%s AND n.enrolled_at IS NOT NULL""",
         (project,),
     ).fetchall()

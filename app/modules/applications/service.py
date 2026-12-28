@@ -80,7 +80,9 @@ def save(data, account):
     project = account["project_id"]
     encrypted = protect(project, token(data.token)) if data.token else None
     with connect() as db:
-        repo.save(db, project, data.settings.model_dump(), encrypted, data.clear_token)
+        repo.save(
+            db, project, data.settings.model_dump(), encrypted, data.clear_token, data.base_domain
+        )
     return {"ok": True}
 
 
@@ -88,8 +90,14 @@ def view(account):
     project = account["project_id"]
     with connect() as db:
         defaults = repo.defaults(db, project)
+        devices = repo.devices(db, project)
+        for device in devices:
+            # Installation plans also contain ports and other host settings.
+            if site := device["website"]:
+                device["website"] = {k: site[k] for k in WebsiteProfile.model_fields if k in site}
         return dict(
-            devices=repo.devices(db, project),
+            devices=devices,
+            base_domain=defaults["base_domain"] if defaults else "",
             jobs=repo.jobs(db, project),
             settings=defaults["settings"]
             if defaults
