@@ -12,6 +12,7 @@ from app.database.pool import connect, database
 from app.integrations.access import serve
 from app.modules.applications.router import router as applications_router
 from app.modules.auth.router import router as auth_router
+from app.modules.backups.router import router as backups_router
 from app.modules.groups.router import router as groups_router
 from app.modules.incidents.router import router as incidents_router
 from app.modules.nodes.router import router as nodes_router
@@ -69,6 +70,7 @@ def ready():
 
 
 app.include_router(auth_router)
+app.include_router(backups_router)
 app.include_router(nodes_router)
 app.include_router(groups_router)
 app.include_router(incidents_router)
